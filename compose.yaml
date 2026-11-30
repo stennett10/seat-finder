@@ -1,0 +1,15 @@
+services:
+  seatfinder:
+    build: .
+    container_name: seatfinder
+    ports:
+      - "8787:8787"
+    environment:
+      DATA_DIR: /data
+      CORS_ORIGIN: "*"
+    volumes:
+      - seatfinder-data:/data
+    restart: unless-stopped
+
+volumes:
+  seatfinder-data:
