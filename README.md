@@ -2,7 +2,7 @@
 
 SeatFinder is a private homelab tool for comparing cinema showings by format, availability, and seat geometry.
 
-The current repository contains the first high-fidelity product UI. It is a Vite + React prototype using the saved Dune: Part Three scan as fixture data. The scan worker and Vue scraper will be wired into this interface in the next implementation pass.
+The current repository contains a high-fidelity Vite + React MVP. It supports film search, multi-location selection, format filtering, a group-size control, and contiguous seat-group ranking with a visual seat map. The browser UI currently uses deterministic fixture data based on the saved Vue scans; the live scan worker and Vue scraper are still the next integration step.
 
 ## Run locally
 
@@ -17,10 +17,16 @@ Create a production build with:
 npm run build
 ```
 
+Run the seat-ranking checks with:
+
+```bash
+npm test
+```
+
 ## Product direction
 
 The UI is intentionally a dark, warm workspace for late-night cinema planning. Format is treated as a first-class filter because a seat score is normalized per auditorium and should not be compared blindly across IMAX, Laser, and standard screens.
 
-## Next implementation step
+## Implementation boundary
 
-Extract the current Vue Playwright scripts into a typed worker service, then replace the fixture data in `src/main.jsx` with API-backed scan jobs and persisted results.
+The seat-ranking domain logic is isolated in `src/ranking.js`, while film, location, and screening fixtures live in `src/data.js`. The next production step is to extract the current Vue Playwright scripts into a typed worker service, expose scan jobs and persisted results through an API, and replace the fixture imports with live data.
