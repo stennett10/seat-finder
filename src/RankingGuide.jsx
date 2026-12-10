@@ -22,7 +22,7 @@ export default function RankingGuide({ onBack }) {
             <ArrowLeft size={15} aria-hidden="true" />
             Back to seat finder
           </button>
-          <span className="guide-breadcrumb">SeatFinder / Ranking guide</span>
+          <span className="guide-breadcrumb" aria-current="page">SeatFinder / Ranking guide</span>
         </nav>
 
         <article className="ranking-article">
