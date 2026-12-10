@@ -33,9 +33,7 @@ app.get("/api/films/search", async (request, response) => {
 });
 
 app.get("/api/locations", (request, response) => {
-  const latitude = Number(request.query.lat);
-  const longitude = Number(request.query.lon);
-  const locations = searchLocations({ query: String(request.query.q || ""), latitude: Number.isFinite(latitude) ? latitude : undefined, longitude: Number.isFinite(longitude) ? longitude : undefined });
+  const locations = searchLocations({ query: String(request.query.q || "") });
   return response.json({ locations });
 });
 

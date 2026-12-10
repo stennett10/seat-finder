@@ -15,11 +15,9 @@ export function searchFilms(query) {
   return request(`/api/films/search?q=${encodeURIComponent(query)}`);
 }
 
-export function searchLocations({ query = "", latitude, longitude } = {}) {
+export function searchLocations({ query = "" } = {}) {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
-  if (Number.isFinite(latitude)) params.set("lat", latitude);
-  if (Number.isFinite(longitude)) params.set("lon", longitude);
   return request(`/api/locations?${params.toString()}`);
 }
 

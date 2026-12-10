@@ -41,6 +41,6 @@ The UI is a light, paper-toned screening board for late-night cinema planning. T
 
 ## Service boundary
 
-The browser calls `server/index.js` for film search, cinema discovery, and scan jobs. `server/vue-scanner.js` opens Vue venue/film pages, extracts bookable sessions, visits each booking page for the seat map, and returns showings to the shared ranking logic in `src/ranking.js`. `server/locations.js` provides the searchable Vue directory and distance sorting for browser coordinates. `src/data.js` is only the offline preview dataset.
+The browser calls `server/index.js` for film search, cinema discovery, and scan jobs. `server/vue-scanner.js` opens Vue venue/film pages, extracts bookable sessions, visits each booking page for the seat map, and returns showings to the shared ranking logic in `src/ranking.js`. `src/locations.js` is the shared searchable Vue venue directory. `src/data.js` is only the offline preview dataset.
 
 The Vue site can change its markup or require an additional booking step. The worker records those cases as scan warnings instead of inventing seat availability; update the selectors in `server/vue-scanner.js` when Vue changes its booking UI.

@@ -1,10 +1,7 @@
 import { createSeatMap } from "./ranking";
+import { LOCATION_CATALOG } from "./locations";
 
-export const LOCATIONS = [
-  { id: "manchester-printworks", name: "Manchester Printworks", city: "Manchester", distance: "Home venue" },
-  { id: "manchester-quayside", name: "Manchester Quayside", city: "Manchester", distance: "4.8 miles" },
-  { id: "london-west-end", name: "London West End", city: "London", distance: "163 miles" },
-];
+export const LOCATIONS = LOCATION_CATALOG;
 
 function makeShowing({ id, filmId, locationId, date, weekday, startTime, endTime, format, room, price, seed, href, openAnchors }) {
   return { id, filmId, locationId, date, weekday, startTime, endTime, format, room, price, href: href || "https://www.myvue.com/", seatMap: createSeatMap({ seed, openAnchors }) };

@@ -2,26 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowUpRight, Check, ChevronDown, Clock3, Crosshair, Film,
-  LoaderCircle, LocateFixed, MapPin, MapPinned, Minus, Play, Plus, Search,
+  LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, Search,
   Ticket, Users, WandSparkles, X,
 } from "lucide-react";
-import { createScan, getScan, searchFilms, searchLocations } from "./api";
+import { createScan, getScan, searchFilms } from "./api";
 import { FILMS, LOCATIONS } from "./data";
 import { rankShowings } from "./ranking";
 import RankingGuide from "./RankingGuide";
 import "./styles.css";
 
 const formats = ["All", "70mm IMAX", "Laser", "Standard"];
-
-function mergeLocations(current, incoming) {
-  const byId = new Map(current.map((location) => [location.id, location]));
-  incoming.forEach((location) => byId.set(location.id, { ...byId.get(location.id), ...location }));
-  return [...byId.values()];
-}
-
-function locationLabel(location) {
-  return location?.distanceLabel || location?.distance || "Vue cinema";
-}
 
 function wait(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
@@ -38,15 +28,12 @@ function App() {
   const [customFilm, setCustomFilm] = useState(null);
   const [liveShowings, setLiveShowings] = useState(null);
   const [selectedLocationIds, setSelectedLocationIds] = useState(["manchester-printworks"]);
-  const [locations, setLocations] = useState(LOCATIONS);
+  const locations = LOCATIONS;
   const [filmQuery, setFilmQuery] = useState("");
   const [filmOpen, setFilmOpen] = useState(false);
   const [remoteFilmMatches, setRemoteFilmMatches] = useState([]);
   const [locationOpen, setLocationOpen] = useState(false);
   const [locationQuery, setLocationQuery] = useState("");
-  const [locationLoading, setLocationLoading] = useState(false);
-  const [locationError, setLocationError] = useState("");
-  const [userPosition, setUserPosition] = useState(null);
   const [groupSize, setGroupSize] = useState(2);
   const [format, setFormat] = useState("All");
   const [selectedId, setSelectedId] = useState("");
@@ -67,7 +54,7 @@ function App() {
   const remoteOnlyMatches = remoteFilmMatches.filter((film) => !fixtureMatches.some((fixture) => fixture.id === film.id));
   const locationOptions = useMemo(() => {
     const query = locationQuery.trim().toLowerCase();
-    return locations.filter((location) => !query || `${location.name} ${location.city}`.toLowerCase().includes(query)).slice(0, 30);
+    return locations.filter((location) => !query || `${location.name} ${location.city}`.toLowerCase().includes(query));
   }, [locations, locationQuery]);
   const activeShowings = liveShowings ?? selectedFilm.showings;
   const selectedLocationShowings = activeShowings.filter((showing) => selectedLocationIds.includes(showing.locationId));
@@ -121,24 +108,6 @@ function App() {
   };
 
   useEffect(() => {
-    if (!locationOpen) return undefined;
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setLocationLoading(true);
-      setLocationError("");
-      try {
-        const response = await searchLocations({ query: locationQuery, latitude: userPosition?.latitude, longitude: userPosition?.longitude });
-        if (!cancelled && response.locations?.length) setLocations((current) => mergeLocations(current, response.locations));
-      } catch {
-        if (!cancelled && locationQuery) setLocationError("Location search is unavailable. The saved venue directory is still available.");
-      } finally {
-        if (!cancelled) setLocationLoading(false);
-      }
-    }, 180);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [locationOpen, locationQuery, userPosition]);
-
-  useEffect(() => {
     if (!filmOpen || filmQuery.trim().length < 2) {
       setRemoteFilmMatches([]);
       return undefined;
@@ -176,27 +145,6 @@ function App() {
   const toggleLocation = (locationId) => setSelectedLocationIds((current) => current.includes(locationId)
     ? (current.length === 1 ? current : current.filter((id) => id !== locationId))
     : [...current, locationId]);
-
-  const useMyLocation = () => {
-    if (!navigator.geolocation) {
-      setLocationError("This browser does not expose location services. Search by town or postcode instead.");
-      return;
-    }
-    setLocationLoading(true);
-    setLocationError("");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setUserPosition({ latitude: coords.latitude, longitude: coords.longitude });
-        setLocationQuery("");
-        setLocationLoading(false);
-      },
-      () => {
-        setLocationLoading(false);
-        setLocationError("Location permission was not available. Search by town or postcode instead.");
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
-    );
-  };
 
   const applyScan = (scan) => {
     if (scan.film) setCustomFilm(scan.film);
@@ -295,7 +243,7 @@ function App() {
               <div className="control-block location-picker">
                 <label>Vue cinemas</label>
                 <button className="control-shell location-trigger" onClick={() => setLocationOpen((open) => !open)}><MapPinned size={16} /><span>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} cinemas selected`}</span><ChevronDown size={15} /></button>
-                {locationOpen && <div className="picker-menu location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label><button className="nearby-button" onClick={useMyLocation} disabled={locationLoading}><LocateFixed size={14} /> {locationLoading ? "Locating" : "Near me"}</button></div>{locationError && <div className="location-error">{locationError}</div>}<div className="location-context">{userPosition ? "Nearest Vue cinemas" : "Vue cinema directory"}</div>{locationOptions.map((location) => { const checked = selectedLocationIds.includes(location.id); return <button key={location.id} className={`picker-option location-option ${checked ? "is-checked" : ""}`} onClick={() => toggleLocation(location.id)}><span className="check-box">{checked && <Check size={12} />}</span><span><strong>{location.name}</strong><small>{location.city} · {locationLabel(location)}</small></span></button>; })}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button onClick={() => setLocationOpen(false)}>Done</button></div></div>}
+                {locationOpen && <div className="picker-menu location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label></div><div className="location-context">Vue cinema directory</div>{locationOptions.map((location) => { const checked = selectedLocationIds.includes(location.id); return <button key={location.id} className={`picker-option location-option ${checked ? "is-checked" : ""}`} onClick={() => toggleLocation(location.id)}><span className="check-box">{checked && <Check size={12} />}</span><span><strong>{location.name}</strong><small>{location.city}</small></span></button>; })}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button onClick={() => setLocationOpen(false)}>Done</button></div></div>}
               </div>
 
               <div className="control-block group-picker">
