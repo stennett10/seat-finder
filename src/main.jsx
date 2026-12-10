@@ -265,7 +265,6 @@ function App() {
           <span className="brand-name">SeatFinder</span>
           <span className="brand-context">Seat intelligence for cinema nights</span>
         </div>
-        <div className="topbar-actions"><button className="profile-button" aria-label="Open profile menu"><span className="avatar">S</span><ChevronDown size={14} /></button></div>
       </header>
 
       {view === "guide" ? <RankingGuide onBack={closeRankingGuide} /> : <main id="main-content" className="main-content">
