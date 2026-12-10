@@ -1,20 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, Crosshair, Database, Film,
-  LayoutGrid, LocateFixed, LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, Search, Settings2,
-  SlidersHorizontal, Ticket, TimerReset, Users, WandSparkles, X,
+  ArrowUpRight, Check, ChevronDown, Clock3, Crosshair, Film,
+  LoaderCircle, LocateFixed, MapPin, MapPinned, Minus, Play, Plus, Search,
+  Ticket, Users, WandSparkles, X,
 } from "lucide-react";
 import { createScan, getScan, searchFilms, searchLocations } from "./api";
 import { FILMS, LOCATIONS } from "./data";
 import { rankShowings } from "./ranking";
+import RankingGuide from "./RankingGuide";
 import "./styles.css";
 
-const navItems = [
-  { label: "Seat scans", icon: Crosshair },
-  { label: "Saved films", icon: Film },
-  { label: "Scan history", icon: TimerReset },
-];
 const formats = ["All", "70mm IMAX", "Laser", "Standard"];
 
 function mergeLocations(current, incoming) {
@@ -31,7 +27,13 @@ function wait(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
+function formatShowingDate(date) {
+  return date.replace(/\s2026|\s2027/, "");
+}
+
 function App() {
+  const guideTriggerRef = useRef(null);
+  const [view, setView] = useState(() => new URLSearchParams(window.location.search).get("view") === "ranking-guide" ? "guide" : "finder");
   const [selectedFilmId, setSelectedFilmId] = useState("dune");
   const [customFilm, setCustomFilm] = useState(null);
   const [liveShowings, setLiveShowings] = useState(null);
@@ -46,8 +48,8 @@ function App() {
   const [locationError, setLocationError] = useState("");
   const [userPosition, setUserPosition] = useState(null);
   const [groupSize, setGroupSize] = useState(2);
-  const [format, setFormat] = useState("70mm IMAX");
-  const [selectedId, setSelectedId] = useState("dune-manchester-1");
+  const [format, setFormat] = useState("All");
+  const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [scanId, setScanId] = useState("");
   const [scanStatus, setScanStatus] = useState("fixture");
@@ -56,10 +58,11 @@ function App() {
   const [scanWarnings, setScanWarnings] = useState([]);
   const [scanError, setScanError] = useState("");
   const [isScanning, setIsScanning] = useState(false);
-  const [activeNav, setActiveNav] = useState("Seat scans");
 
   const selectedFilm = customFilm || FILMS.find((film) => film.id === selectedFilmId) || FILMS[0];
-  const selectedLocations = selectedLocationIds.map((id) => locations.find((location) => location.id === id) || LOCATIONS.find((location) => location.id === id)).filter(Boolean);
+  const selectedLocations = selectedLocationIds
+    .map((id) => locations.find((location) => location.id === id) || LOCATIONS.find((location) => location.id === id))
+    .filter(Boolean);
   const fixtureMatches = FILMS.filter((film) => film.title.toLowerCase().includes(filmQuery.trim().toLowerCase())).slice(0, 5);
   const remoteOnlyMatches = remoteFilmMatches.filter((film) => !fixtureMatches.some((fixture) => fixture.id === film.id));
   const locationOptions = useMemo(() => {
@@ -67,15 +70,55 @@ function App() {
     return locations.filter((location) => !query || `${location.name} ${location.city}`.toLowerCase().includes(query)).slice(0, 30);
   }, [locations, locationQuery]);
   const activeShowings = liveShowings ?? selectedFilm.showings;
-  const rankedResults = useMemo(() => rankShowings(activeShowings.filter((showing) => selectedLocationIds.includes(showing.locationId) && (format === "All" || showing.format === format)), groupSize), [activeShowings, selectedLocationIds, format, groupSize]);
+  const selectedLocationShowings = activeShowings.filter((showing) => selectedLocationIds.includes(showing.locationId));
+  const formatCounts = useMemo(() => formats.reduce((counts, value) => {
+    counts[value] = value === "All" ? selectedLocationShowings.length : selectedLocationShowings.filter((showing) => showing.format === value).length;
+    return counts;
+  }, {}), [selectedLocationShowings]);
+  const rankedResults = useMemo(() => rankShowings(
+    selectedLocationShowings.filter((showing) => format === "All" || showing.format === format),
+    groupSize,
+  ), [selectedLocationShowings, format, groupSize]);
   const filteredResults = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return rankedResults;
     return rankedResults.filter((result) => `${result.date} ${result.startTime} ${result.bestGroup.seatRange} ${result.locationId}`.toLowerCase().includes(query));
   }, [rankedResults, search]);
-  const selected = filteredResults.find((result) => result.id === selectedId) ?? rankedResults[0] ?? null;
+  const selected = filteredResults.find((result) => result.id === selectedId) ?? filteredResults[0] ?? null;
   const bestGroup = rankedResults[0]?.bestGroup;
   const scanComplete = scanStatus === "fixture" || scanStatus === "complete";
+
+  useEffect(() => {
+    const syncView = () => setView(new URLSearchParams(window.location.search).get("view") === "ranking-guide" ? "guide" : "finder");
+    window.addEventListener("popstate", syncView);
+    window.addEventListener("hashchange", syncView);
+    return () => {
+      window.removeEventListener("popstate", syncView);
+      window.removeEventListener("hashchange", syncView);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (view === "finder") guideTriggerRef.current?.focus();
+  }, [view]);
+
+  const openRankingGuide = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "ranking-guide");
+    url.hash = "";
+    window.history.pushState({}, "", `${url.pathname}${url.search}`);
+    setView("guide");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const closeRankingGuide = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("view");
+    url.hash = "";
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+    setView("finder");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   useEffect(() => {
     if (!locationOpen) return undefined;
@@ -130,7 +173,9 @@ function App() {
     setScanError("");
   };
 
-  const toggleLocation = (locationId) => setSelectedLocationIds((current) => current.includes(locationId) ? (current.length === 1 ? current : current.filter((id) => id !== locationId)) : [...current, locationId]);
+  const toggleLocation = (locationId) => setSelectedLocationIds((current) => current.includes(locationId)
+    ? (current.length === 1 ? current : current.filter((id) => id !== locationId))
+    : [...current, locationId]);
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
@@ -200,40 +245,94 @@ function App() {
     }
   };
 
-  const statusLabel = scanStatus === "fixture" ? "Fixture preview" : scanStatus === "complete" ? "Scan complete" : scanStatus === "failed" ? "Scan failed" : scanStatus === "queued" ? "Scan queued" : "Scan in progress";
+  const statusLabel = scanStatus === "fixture"
+    ? "Fixture preview"
+    : scanStatus === "complete"
+      ? "Scan complete"
+      : scanStatus === "failed"
+        ? "Scan failed"
+        : scanStatus === "queued"
+          ? "Scan queued"
+          : "Scan in progress";
   const locationName = (id) => locations.find((location) => location.id === id)?.name || LOCATIONS.find((location) => location.id === id)?.name || id;
+  const statusDetail = scanStatus === "fixture" ? "Saved preview data" : scanComplete ? "Seat availability checked" : scanMessage || "Worker is checking selected Vue cinemas";
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-lockup"><div className="brand-mark"><Crosshair size={17} strokeWidth={2.3} /></div><div><div className="brand-name">SeatFinder</div><div className="brand-subtitle">Cinema intelligence</div></div></div>
-        <nav className="primary-nav" aria-label="Primary navigation"><div className="nav-label">Workspace</div>{navItems.map(({ label, icon: Icon }) => <button className={`nav-item ${activeNav === label ? "is-active" : ""}`} key={label} onClick={() => setActiveNav(label)}><Icon size={16} /><span>{label}</span>{label === "Seat scans" && <span className="nav-count">{scanId ? "1" : "—"}</span>}</button>)}</nav>
-        <div className="sidebar-rule" /><div className="nav-label">Current scan</div>
-        <button className="current-scan" onClick={() => setActiveNav("Seat scans")}><div className="film-thumb">{selectedFilm.initials}</div><div className="current-copy"><strong>{selectedFilm.title}</strong><span>{selectedLocations[0]?.name || "No cinema selected"}</span></div><span className={`status-dot ${scanStatus === "failed" ? "status-dot-error" : ""}`} aria-label={statusLabel} /></button>
-        <div className="sidebar-footer"><button className="utility-link"><Settings2 size={15} /> Settings</button><button className="utility-link"><CircleHelp size={15} /> How scoring works</button><div className="connection-status"><span className="status-dot" /> Local worker API</div></div>
-      </aside>
+      <header className="topbar">
+        <div className="brand-lockup">
+          <span className="brand-mark"><Crosshair size={17} strokeWidth={2.4} /></span>
+          <span className="brand-name">SeatFinder</span>
+          <span className="brand-context">Seat intelligence for cinema nights</span>
+        </div>
+        <div className="topbar-actions"><button className="profile-button" aria-label="Open profile menu"><span className="avatar">S</span><ChevronDown size={14} /></button></div>
+      </header>
 
-      <main className="main-content">
-        <header className="topbar"><div className="breadcrumbs"><span>Seat scans</span><span className="crumb-divider">/</span><strong>{selectedFilm.title}</strong></div><div className="topbar-actions"><button className="icon-button" aria-label="Data source"><Database size={17} /></button><div className="user-chip"><span className="avatar">S</span><span>Stennett</span><ChevronDown size={14} /></div></div></header>
+      {view === "guide" ? <RankingGuide onBack={closeRankingGuide} /> : <main id="main-content" className="main-content">
         <div className="page-wrap">
-          <section className="scan-header"><div><div className={`eyebrow ${scanStatus === "failed" ? "eyebrow-error" : ""}`}><span className="live-dot" /> {statusLabel}{scanStatus === "complete" ? " · just now" : ""}</div><h1>{selectedFilm.title}</h1><div className="venue-line"><MapPin size={15} /> {selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} Vue locations`} <span>·</span> {rankedResults.length} ranked showings</div></div><button className={`primary-action ${isScanning ? "is-loading" : ""}`} onClick={startScan} disabled={isScanning}>{isScanning ? <LoaderCircle size={16} className="spin" /> : <Play size={15} fill="currentColor" />}{isScanning ? "Scanning seats" : filmQuery.trim() ? "Search seats" : "Run scan again"}</button></section>
-
-          <section className="setup-strip" aria-label="Create a seat scan">
-            <div className="setup-field film-picker"><label>Film to scan</label><div className="setup-input"><Film size={15} /><input value={filmQuery} placeholder={selectedFilm.title} onFocus={() => setFilmOpen(true)} onKeyDown={(event) => { if (event.key === "Enter") startScan(); }} onChange={(event) => { setFilmQuery(event.target.value); setFilmOpen(true); }} aria-label="Film to scan" /><button aria-label="Search films" onClick={() => { setFilmOpen(true); if (filmQuery.trim()) startScan(); }}><Search size={14} /></button></div>{filmOpen && <div className="suggestion-menu"><div className="menu-heading">Previous scans</div>{fixtureMatches.map((film) => <button key={film.id} className="film-suggestion" onClick={() => chooseFilm(film)}><span className="film-thumb">{film.initials}</span><span><strong>{film.title}</strong><small>{film.subtitle}</small></span><ArrowUpRight size={14} /></button>)}{remoteOnlyMatches.map((film) => <button key={film.id} className="film-suggestion" onClick={() => chooseFilm(film)}><span className="film-thumb">{film.initials}</span><span><strong>{film.title}</strong><small>{film.subtitle}</small></span><ArrowUpRight size={14} /></button>)}{filmQuery.trim() && <button className="film-scan-action" onClick={startScan}><span className="film-scan-icon"><Search size={14} /></span><span><strong>Search seats for “{filmQuery.trim()}”</strong><small>Start a new live Vue scan</small></span><ArrowUpRight size={14} /></button>}{!filmQuery.trim() && !fixtureMatches.length && <div className="menu-empty">Type a film title to create a new scan.</div>}<button className="menu-dismiss" onClick={() => setFilmOpen(false)}>Close search <X size={13} /></button></div>}</div>
-            <div className="setup-field location-picker"><label>Locations near me</label><button className="setup-input location-trigger" onClick={() => setLocationOpen((open) => !open)}><MapPinned size={15} /><span>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} cinemas selected`}</span><ChevronDown size={14} /></button>{locationOpen && <div className="location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label><button className="nearby-button" onClick={useMyLocation} disabled={locationLoading}><LocateFixed size={14} /> {locationLoading ? "Locating" : "Near me"}</button></div>{locationError && <div className="location-error">{locationError}</div>}<div className="location-context">{userPosition ? "Nearest Vue cinemas" : "Vue cinema directory"}</div>{locationOptions.map((location) => { const checked = selectedLocationIds.includes(location.id); return <button key={location.id} className={`location-option ${checked ? "is-checked" : ""}`} onClick={() => toggleLocation(location.id)}><span className="check-box">{checked && <Check size={12} />}</span><span><strong>{location.name}</strong><small>{location.city} · {locationLabel(location)}</small></span></button>; })}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button onClick={() => setLocationOpen(false)}>Done</button></div></div>}</div>
-            <div className="setup-field group-picker"><label>Seats together</label><div className="group-control"><Users size={15} /><span className="group-control-value"><strong>{groupSize}</strong><small>{groupSize === 1 ? "person" : "people"}</small></span><button aria-label="Decrease group size" onClick={() => setGroupSize((size) => Math.max(1, size - 1))} disabled={groupSize === 1}><Minus size={14} /></button><button aria-label="Increase group size" onClick={() => setGroupSize((size) => Math.min(8, size + 1))} disabled={groupSize === 8}><Plus size={14} /></button></div></div>
+          <section className="hero-row">
+            <div>
+              <h1>Find your best seats.</h1>
+              <p className="hero-copy">Compare Vue showings by the seats that are actually open—then hand off to booking.</p>
+            </div>
+            <div className="scan-state">
+              <span className={`scan-state-dot ${scanStatus === "failed" ? "is-error" : scanComplete ? "is-ready" : "is-working"}`} />
+              <div><strong>{statusLabel}</strong><span>{statusDetail}{scanStatus === "complete" ? " · just now" : ""}</span></div>
+            </div>
           </section>
 
-          <section className="stats-strip" aria-label="Scan summary"><div className="stat-cell"><span className="stat-label">Best group</span><strong>{bestGroup?.seatRange ?? "—"}</strong><span className="stat-note">{groupSize} {groupSize === 1 ? "seat" : "seats"} together</span></div><div className="stat-cell"><span className="stat-label">Top score</span><strong>{bestGroup?.score ?? "—"}</strong><span className="stat-note">{bestGroup?.reason ?? (scanComplete ? "No group found" : scanMessage)}</span></div><div className="stat-cell"><span className="stat-label">Locations</span><strong>{selectedLocations.length}</strong><span className="stat-note">{selectedLocations.map((location) => location.city).join(" · ") || "Choose a cinema"}</span></div><div className="stat-cell"><span className="stat-label">Open seats</span><strong>{selected?.available ?? "—"}</strong><span className="stat-note">in selected showing</span></div></section>
+          <section className="scan-panel" aria-label="Create a seat scan">
+            <div className="scan-panel-head">
+              <div><h2>Set your search</h2><p>Choose the night, venues, and group you are planning for.</p></div>
+              <span className="scan-panel-note">{selectedLocations.length} {selectedLocations.length === 1 ? "venue" : "venues"} selected</span>
+            </div>
+            <div className="scan-controls">
+              <div className="control-block film-picker">
+                <label htmlFor="film-query">Film</label>
+                <div className="control-shell"><Film size={16} /><input id="film-query" value={filmQuery} placeholder={selectedFilm.title} onFocus={() => setFilmOpen(true)} onKeyDown={(event) => { if (event.key === "Enter") startScan(); }} onChange={(event) => { setFilmQuery(event.target.value); setFilmOpen(true); }} aria-label="Film to scan" /><button aria-label="Search films" onClick={() => { setFilmOpen(true); if (filmQuery.trim()) startScan(); }}><Search size={15} /></button></div>
+                {filmOpen && <div className="picker-menu film-menu" role="listbox"><div className="menu-heading">Saved films</div>{fixtureMatches.map((film) => <button key={film.id} className="picker-option" onClick={() => chooseFilm(film)}><span className="film-thumb">{film.initials}</span><span><strong>{film.title}</strong><small>{film.subtitle}</small></span><ArrowUpRight size={14} /></button>)}{remoteOnlyMatches.map((film) => <button key={film.id} className="picker-option" onClick={() => chooseFilm(film)}><span className="film-thumb">{film.initials}</span><span><strong>{film.title}</strong><small>{film.subtitle}</small></span><ArrowUpRight size={14} /></button>)}{filmQuery.trim() && <button className="picker-action" onClick={startScan}><span className="picker-action-icon"><Search size={14} /></span><span><strong>Search seats for “{filmQuery.trim()}”</strong><small>Start a new live Vue scan</small></span><ArrowUpRight size={14} /></button>}{!filmQuery.trim() && !fixtureMatches.length && <div className="menu-empty">Type a film title to create a new scan.</div>}<button className="menu-dismiss" onClick={() => setFilmOpen(false)}>Close search <X size={13} /></button></div>}
+              </div>
 
-          <section className="filters-bar"><div className="filter-tabs" role="tablist" aria-label="Screening format">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}>{value}</button>)}</div><div className="filter-tools"><label className="search-field"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a date, seat, or cinema" /></label><button className="secondary-button"><CalendarDays size={15} /> All dates <ChevronDown size={13} /></button><button className="secondary-button"><SlidersHorizontal size={15} /> Filters</button></div></section>
+              <div className="control-block location-picker">
+                <label>Vue cinemas</label>
+                <button className="control-shell location-trigger" onClick={() => setLocationOpen((open) => !open)}><MapPinned size={16} /><span>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} cinemas selected`}</span><ChevronDown size={15} /></button>
+                {locationOpen && <div className="picker-menu location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label><button className="nearby-button" onClick={useMyLocation} disabled={locationLoading}><LocateFixed size={14} /> {locationLoading ? "Locating" : "Near me"}</button></div>{locationError && <div className="location-error">{locationError}</div>}<div className="location-context">{userPosition ? "Nearest Vue cinemas" : "Vue cinema directory"}</div>{locationOptions.map((location) => { const checked = selectedLocationIds.includes(location.id); return <button key={location.id} className={`picker-option location-option ${checked ? "is-checked" : ""}`} onClick={() => toggleLocation(location.id)}><span className="check-box">{checked && <Check size={12} />}</span><span><strong>{location.name}</strong><small>{location.city} · {locationLabel(location)}</small></span></button>; })}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button onClick={() => setLocationOpen(false)}>Done</button></div></div>}
+              </div>
 
-          <div className="content-grid"><section className="results-panel"><div className="section-heading"><div><h2>Ranked showings</h2><p>{filteredResults.length} {format === "All" ? "showings" : `${format} showings`} · {groupSize} {groupSize === 1 ? "seat" : "seats"} together</p></div><button className="view-toggle is-active" aria-label="List view"><LayoutGrid size={16} /></button></div>{isScanning && <div className="scan-progress"><div className="progress-copy"><span><LoaderCircle size={14} className="spin" /> {scanMessage || "Scanning Vue cinemas"}</span><strong>{scanProgress}%</strong></div><div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, scanProgress)}%` }} /></div></div>}{scanError && <div className="scan-alert"><strong>Scan unavailable</strong><span>{scanError}</span></div>}{filteredResults.length > 0 && <div className="results-table" role="table" aria-label="Ranked seat results"><div className="table-row table-head" role="row"><span>#</span><span>Showing</span><span>Location</span><span>Seats</span><span>Score</span><span /></div>{filteredResults.map((result) => <button className={`table-row result-row ${selected?.id === result.id ? "is-selected" : ""}`} key={result.id} onClick={() => setSelectedId(result.id)} role="row"><span className="rank-number">{String(result.rank).padStart(2, "0")}</span><span className="showing-cell"><strong>{result.weekday} {result.date.replace(/\s2026|\s2027/, "")}</strong><span><Clock3 size={12} /> {result.startTime}–{result.endTime} <em>{result.available} open</em></span></span><span className="format-cell location-cell"><span className={`format-marker ${result.format.includes("IMAX") ? "imax-marker" : "laser-marker"}`} />{locationName(result.locationId).replace("Manchester ", "")}</span><span className="seat-code">{result.bestGroup.seatRange}</span><span className="score-cell"><strong>{result.bestGroup.score}</strong><span>score</span></span><span className="row-arrow"><ArrowUpRight size={16} /></span></button>)}</div>}{filteredResults.length === 0 && <div className="empty-state"><Search size={22} /><strong>{isScanning ? "Looking for showings" : scanStatus === "failed" ? "Scan could not be completed" : liveShowings !== null ? "No seats found in this scan" : "No compatible groups found"}</strong><span>{isScanning ? "The worker is checking the selected Vue cinemas." : scanWarnings[0] || (liveShowings !== null ? "Try another location, format, date, or group size." : "Try another format, location, or a smaller group size.")}</span></div>}{scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>Worker notes</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span></div>}<div className="results-footer"><span><span className="legend-dot available-dot" /> Available now</span><span><span className="legend-dot" /> Score normalized per auditorium</span><button>Export results <ArrowUpRight size={13} /></button></div></section>
+              <div className="control-block group-picker">
+                <label>Seats together</label>
+                <div className="group-control"><Users size={16} /><span className="group-control-value"><strong>{groupSize}</strong><small>{groupSize === 1 ? "person" : "people"}</small></span><button aria-label="Decrease group size" onClick={() => setGroupSize((size) => Math.max(1, size - 1))} disabled={groupSize === 1}><Minus size={14} /></button><button aria-label="Increase group size" onClick={() => setGroupSize((size) => Math.min(8, size + 1))} disabled={groupSize === 8}><Plus size={14} /></button></div>
+              </div>
 
-            <aside className="detail-panel">{selected ? <><div className="detail-topline"><span>Selected result</span><span className="detail-rank">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-date"><strong>{selected.weekday}</strong><span>{selected.date}</span></div><div className="detail-time"><strong>{selected.startTime}</strong><span>to {selected.endTime}</span></div><div className="detail-meta"><span className={`format-marker ${selected.format.includes("IMAX") ? "imax-marker" : "laser-marker"}`} /> {selected.format} <span>·</span> {selected.room}</div><div className="detail-location"><MapPin size={13} /> {locationName(selected.locationId)}</div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"}`} key={seat.key} title={seat.key} />; })}</div>)}</div><div className="map-legend"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span></div></div><div className="seat-callout"><div className="seat-callout-icon"><Users size={17} /></div><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside></div>
-          <footer className="method-note"><WandSparkles size={15} /><span><strong>How SeatFinder scores groups</strong> Contiguous seats are measured by group centre against the rear-row visual centre. Each auditorium is normalized independently.</span><button><CircleHelp size={14} /> Read method</button></footer>
+              <button className={`scan-action ${isScanning ? "is-loading" : ""}`} onClick={startScan} disabled={isScanning}>{isScanning ? <LoaderCircle size={17} className="spin" /> : <Play size={15} fill="currentColor" />}{isScanning ? "Scanning seats" : filmQuery.trim() ? "Search seats" : "Scan seats"}</button>
+            </div>
+          </section>
+
+          <section className="results-section" aria-label="Seat scan results">
+            <div className="results-toolbar">
+              <div><h2>Ranked showings</h2><p>{filteredResults.length} available options · strongest contiguous groups first</p></div>
+              <label className="results-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a date, seat, or cinema" aria-label="Search ranked showings" /></label>
+            </div>
+            <div className="format-tabs" role="tablist" aria-label="Screening format">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}><span>{value}</span><small>{formatCounts[value] ?? 0}</small></button>)}</div>
+
+            <div className="work-grid">
+              <section className="results-card">
+                <div className="card-heading"><div><h3>{selectedFilm.title}</h3><p>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} Vue cinemas`} · {groupSize} {groupSize === 1 ? "seat" : "seats"} together</p></div><span className="sort-note">Position first</span></div>
+                {isScanning && <div className="scan-progress"><div className="progress-copy"><span><LoaderCircle size={14} className="spin" /> {scanMessage || "Scanning Vue cinemas"}</span><strong>{scanProgress}%</strong></div><div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, scanProgress)}%` }} /></div></div>}
+                {scanError && <div className="scan-alert"><strong>Scan unavailable</strong><span>{scanError}</span></div>}
+                {filteredResults.length > 0 && <div className="results-list" role="listbox" aria-label="Ranked seat results"><div className="list-head" aria-hidden="true"><span>#</span><span>Showing</span><span>Venue / format</span><span>Seats</span><span>Score</span><span /></div>{filteredResults.map((result) => <button className={`result-row ${selected?.id === result.id ? "is-selected" : ""}`} key={result.id} onClick={() => setSelectedId(result.id)} role="option" aria-selected={selected?.id === result.id}><span className="rank-number">{String(result.rank).padStart(2, "0")}</span><span className="showing-cell"><strong>{result.weekday} {formatShowingDate(result.date)}</strong><span><Clock3 size={12} /> {result.startTime}–{result.endTime} <em>{result.available} open</em></span></span><span className="venue-cell"><span className={`format-dot ${result.format.includes("IMAX") ? "is-imax" : result.format === "Laser" ? "is-laser" : "is-standard"}`} /> <span><strong>{result.format}</strong><small>{locationName(result.locationId).replace("Manchester ", "")}</small></span></span><span className="seat-code">{result.bestGroup.seatRange}</span><span className="score-cell"><strong>{result.bestGroup.score}</strong><small>/ 100</small></span><span className="row-arrow"><ArrowUpRight size={16} /></span></button>)}</div>}
+                {filteredResults.length === 0 && <div className="empty-state"><Search size={24} /><strong>{isScanning ? "Looking for showings" : scanStatus === "failed" ? "Scan could not be completed" : liveShowings !== null ? "No seats found in this scan" : "No compatible groups found"}</strong><span>{isScanning ? "The worker is checking the selected Vue cinemas." : scanWarnings[0] || (liveShowings !== null ? "Try another location, format, date, or group size." : "Try another format, location, or a smaller group size.")}</span></div>}
+                {scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>Worker notes</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span></div>}
+                <div className="results-footer"><span><i className="legend-dot available-dot" /> Available now</span><span><i className="legend-dot" /> Score normalized per auditorium</span></div>
+              </section>
+
+              <aside className="detail-card">{selected ? <><div className="detail-header"><div><h3>{selected.weekday} {selected.date}</h3><p>{selected.startTime} to {selected.endTime}</p></div><span className="rank-badge">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-meta"><span className={`format-tag ${selected.format.includes("IMAX") ? "is-imax" : selected.format === "Laser" ? "is-laser" : "is-standard"}`}>{selected.format}</span><span>{selected.room}</span><span><MapPin size={13} /> {locationName(selected.locationId)}</span></div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"}`} key={seat.key} title={seat.key} />; })}</div>)}</div><div className="map-legend"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span></div></div><div className="seat-recommendation"><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside>
+            </div>
+          </section>
+
+          <footer className="method-note"><WandSparkles size={16} /><span><strong>How SeatFinder scores groups</strong> Contiguous seats are measured by group centre against the rear-row visual centre. Each auditorium is normalized independently.</span><button ref={guideTriggerRef} type="button" onClick={openRankingGuide}><WandSparkles size={14} /> Read the ranking guide</button></footer>
         </div>
-      </main>
+      </main>}
     </div>
   );
 }

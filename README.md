@@ -37,7 +37,7 @@ docker compose up --build -d
 
 ## Product direction
 
-The UI is intentionally a dark, warm workspace for late-night cinema planning. Format is treated as a first-class filter because a seat score is normalized per auditorium and should not be compared blindly across IMAX, Laser, and standard screens.
+The UI is a light, paper-toned screening board for late-night cinema planning. The scan recipe, ranked showing list, and seat map form one decision surface. Format is treated as a first-class filter because a seat score is normalized per auditorium and should not be compared blindly across IMAX, Laser, and standard screens.
 
 ## Service boundary
 
