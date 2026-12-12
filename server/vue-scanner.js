@@ -554,7 +554,6 @@ export async function scanVue({
         seatFailures += result.failures;
         requestTimeouts += result.requestTimeouts;
         if (result.failures) warnings.push(location.name + ": " + result.failures + " seat JSON responses were unavailable.");
-        if (result.requestTimeouts) warnings.push(location.name + ": " + result.requestTimeouts + " seat JSON requests timed out; completed results are shown.");
         continue;
       }
 
