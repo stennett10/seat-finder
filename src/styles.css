@@ -236,24 +236,6 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .filter-toggle span { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; color: var(--cobalt); background: var(--cobalt-soft); border-radius: 5px; font-size: 9px; font-variant-numeric: tabular-nums; }
 
-.filter-label { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-
-.format-tabs { display: flex; gap: 23px; margin-top: 21px; border-bottom: 1px solid var(--rule); }
-
-.screen-type-filter { display: grid; gap: 5px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--rule); }
-
-.screen-type-filter .format-tabs { margin-top: 0; border-bottom: 0; }
-
-.format-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 39px; padding: 0 1px; color: var(--muted); background: transparent; border: 0; border-bottom: 3px solid transparent; font-size: 11px; font-weight: 750; }
-
-.format-tabs button:hover { color: var(--ink); }
-
-.format-tabs button.is-selected { color: var(--cobalt); border-bottom-color: var(--cobalt); }
-
-.format-tabs small { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; color: inherit; background: var(--canvas-deep); border-radius: 5px; font-size: 9px; font-variant-numeric: tabular-nums; }
-
-.format-tabs button.is-selected small { color: var(--cobalt); background: var(--cobalt-soft); }
-
 .filter-panel { margin-top: 13px; padding: 15px 17px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 11px; box-shadow: 0 7px 18px rgba(21, 37, 54, .04); }
 
 .filter-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 15px; }
@@ -268,7 +250,7 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .clear-filters:hover { color: var(--ink); }
 
-.filter-grid { display: grid; grid-template-columns: minmax(170px, 1.25fr) minmax(170px, 1.25fr) minmax(145px, .85fr) minmax(145px, .85fr) minmax(145px, .85fr); gap: 18px; }
+.filter-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 
 .filter-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 
@@ -620,8 +602,6 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
   .filter-panel { padding-inline: 13px; }
   .filter-panel-head { align-items: flex-start; flex-direction: column; gap: 9px; }
   .filter-grid { grid-template-columns: 1fr; gap: 14px; }
-  .format-tabs { gap: 15px; overflow-x: auto; }
-  .format-tabs button { flex: 0 0 auto; }
   .list-head, .result-row { grid-template-columns: 27px minmax(130px, 1fr) 58px 49px 18px; gap: 7px; padding-inline: 11px; }
   .list-head > :nth-child(3), .result-row > .venue-cell { display: none; }
   .showing-cell strong { font-size: 11px; }
