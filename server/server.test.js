@@ -115,6 +115,7 @@ test("Vue seat JSON maps known availability statuses into the ranking model", ()
   const columns = Array.from({ length: 12 }, (_, index) => ({
     name: "A" + (index + 1),
     seatStatus: index === 1 ? 1 : 0,
+    seatType: index < 2 ? "LUXE" : "STANDARD",
   }));
   const seatMap = mapVueSeats({
     result: {
@@ -122,9 +123,14 @@ test("Vue seat JSON maps known availability statuses into the ranking model", ()
         { rowLabel: "A", columns },
         { rowLabel: "B", columns: columns.map((seat) => ({ ...seat, name: seat.name.replace("A", "B") })) },
       ],
+      entryExitPoints: ["left", "right"],
     },
   });
   assert.ok(seatMap);
+  assert.equal(seatMap.rows.find((row) => row.row === "A").seats.length, 12);
+  assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A13"), undefined);
   assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A1").available, true);
   assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A2").available, false);
+  assert.deepEqual(seatMap.seatKinds, [{ key: "luxe", label: "Luxe" }, { key: "standard", label: "Standard" }]);
+  assert.deepEqual(seatMap.entryExits, [{ side: "left", label: "Left entry / exit" }, { side: "right", label: "Right entry / exit" }]);
 });

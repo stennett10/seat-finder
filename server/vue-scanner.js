@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { createSeatMap } from "../src/ranking.js";
+import { createSeatMapFromRows } from "../src/ranking.js";
 
 const VUE_ORIGIN = "https://www.myvue.com";
 const VUE_API_ORIGIN = VUE_ORIGIN + "/api/microservice";
@@ -144,33 +144,102 @@ function seatKeyFromRecord(record) {
   return match ? match[1].toUpperCase() + Number(match[2]) : null;
 }
 
-function buildSeatMap(records, seed = 0) {
+function seatNameForRow(rowLabel, seat) {
+  const name = seat.name || seat.seatName || seat.label;
+  if (!name) return null;
+  return /^[A-Z]+\s*\d+$/i.test(String(name)) ? name : `${rowLabel || ""}${name}`;
+}
+
+function seatTypeLabel(record) {
+  const nestedType = record.seatType && typeof record.seatType === "object" ? record.seatType : null;
+  const value = [
+    record.seatTypeName,
+    record.seatTypeDescription,
+    record.seatCategoryName,
+    record.categoryName,
+    record.seatClassName,
+    record.typeName,
+    nestedType?.name,
+    nestedType?.description,
+    typeof record.seatType === "string" ? record.seatType : "",
+    typeof record.type === "string" ? record.type : "",
+  ].find((candidate) => candidate && !/^\d+$/.test(String(candidate).trim()));
+  if (!value) return null;
+  const normalized = String(value).trim().toLowerCase();
+  if (/standard|regular|general/.test(normalized)) return "Standard";
+  if (/luxe|luxury|recliner/.test(normalized)) return "Luxe";
+  if (/premium|vip|deluxe|comfort/.test(normalized)) return "Premium";
+  return String(value).trim().replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function seatTypeKey(label) {
+  return label?.toLowerCase().replace(/[^a-z0-9]+/g, "-") || null;
+}
+
+function normalizeAccessPoint(point) {
+  const text = typeof point === "string"
+    ? point
+    : [point?.side, point?.position, point?.location, point?.label, point?.name].filter(Boolean).join(" ");
+  const normalized = text.toLowerCase();
+  const side = /left|side-a|west/.test(normalized) ? "left" : /right|side-b|east/.test(normalized) ? "right" : "center";
+  const label = typeof point === "object" && point.label ? point.label : `${side === "center" ? "Centre" : side[0].toUpperCase() + side.slice(1)} entry / exit`;
+  return { side, label };
+}
+
+function accessPointsFromPayload(payload) {
+  const result = payload?.result || payload;
+  const candidates = [
+    result?.entryExitPoints,
+    result?.entryExits,
+    result?.accessPoints,
+    result?.layout?.entryExitPoints,
+    result?.seatMap?.entryExitPoints,
+  ];
+  const points = candidates.find(Array.isArray);
+  return points ? points.map(normalizeAccessPoint) : [];
+}
+
+function buildSeatMap(records, seed = 0, entryExits = []) {
   const parsed = records.map((record) => {
+    const key = seatKeyFromRecord(record);
+    const typeLabel = seatTypeLabel(record);
     const value = String(record.name || "") + " " + String(record.label || "") + " " + String(record.title || "") + " " + String(record.text || "");
     return {
-      key: seatKeyFromRecord(record),
-      unavailable: /occupied|sold|taken|unavailable|disabled|blocked/i.test(value),
+      key,
+      typeKey: seatTypeKey(typeLabel),
+      typeLabel,
+      available: typeof record.available === "boolean"
+        ? record.available
+        : !/occupied|sold|taken|unavailable|disabled|blocked/i.test(value),
     };
   }).filter((record) => record.key);
   if (parsed.length < 10) return null;
-  const map = createSeatMap({ seed });
-  for (const row of map.rows) {
-    for (const seat of row.seats) {
-      const match = parsed.find((record) => record.key === seat.key);
-      seat.available = Boolean(match && !match.unavailable);
-    }
+  const rows = new Map();
+  for (const record of parsed) {
+    const match = record.key.match(/^([A-Z]+)(\d+)$/);
+    if (!match) continue;
+    const row = match[1];
+    const seats = rows.get(row) || [];
+    if (!seats.some((seat) => seat.number === Number(match[2]))) seats.push({
+      number: Number(match[2]),
+      available: record.available,
+      typeKey: record.typeKey,
+      typeLabel: record.typeLabel,
+    });
+    rows.set(row, seats);
   }
-  return map;
+  return createSeatMapFromRows([...rows.entries()].map(([row, seats]) => ({ row, seats })), { entryExits });
 }
 
 function mapVueSeatPayload(payload, seed) {
   const rows = payload?.result?.seatRows;
   if (!Array.isArray(rows)) return null;
   const records = rows.flatMap((row) => (row.columns || []).filter(Boolean).map((seat) => ({
-    name: seat.name,
-    text: [0, 3, 7].includes(seat.seatStatus) ? "available" : "unavailable",
+    ...seat,
+    name: seatNameForRow(row.rowLabel || row.label, seat),
+    available: [0, 3, 7].includes(seat.seatStatus),
   })));
-  return buildSeatMap(records, seed);
+  return buildSeatMap(records, seed, accessPointsFromPayload(payload));
 }
 
 export function mapVueSeats(payload, seed = 0) {
@@ -204,8 +273,11 @@ async function readSeatMap(page, href, seed) {
     label: element.getAttribute("aria-label"),
     title: element.getAttribute("title"),
     text: element.innerText || "",
+    seatTypeName: element.getAttribute("data-seat-type") || element.getAttribute("data-seat-category"),
+    available: !element.matches('[aria-disabled="true"], [disabled], .disabled, [class*="unavailable" i], [class*="occupied" i]'),
   })));
-  return buildSeatMap(records, seed);
+  const accessPoints = await page.locator('[data-test*="entrance"], [data-test*="exit"], [class*="entrance"], [class*="exit"]').evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label") || element.getAttribute("title") || element.innerText || "").filter(Boolean));
+  return buildSeatMap(records, seed, accessPoints.map(normalizeAccessPoint));
 }
 
 async function readVueSessionPayload(page, film, cinema) {

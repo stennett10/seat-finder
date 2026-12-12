@@ -9,20 +9,55 @@ function round(value) {
   return Math.round(value * 10) / 10;
 }
 
-export function createSeatMap({ seed = 0, openAnchors = [] } = {}) {
-  const anchors = new Set(openAnchors);
-  const rows = SEAT_ROWS.map((row, rowIndex) => ({
+function seatFromDefinition({ row, rowIndex, number, available, typeKey, typeLabel }) {
+  return {
+    key: `${row}${number}`,
     row,
+    number,
+    column: visualColumn(number),
+    x: visualColumn(number),
+    y: rowIndex,
+    available: Boolean(available),
+    ...(typeKey ? { typeKey } : {}),
+    ...(typeLabel ? { typeLabel } : {}),
+  };
+}
+
+function finalizeSeatMap(rows, entryExits = []) {
+  const columnCount = Math.max(1, ...rows.flatMap((row) => row.seats.map((seat) => seat.column)));
+  const seatKinds = [...new Map(rows
+    .flatMap((row) => row.seats)
+    .filter((seat) => seat.typeKey && seat.typeLabel)
+    .map((seat) => [seat.typeKey, { key: seat.typeKey, label: seat.typeLabel }])).values()];
+
+  return { rows, columnCount, seatKinds, entryExits };
+}
+
+export function createSeatMapFromRows(rowDefinitions, { entryExits = [] } = {}) {
+  const rows = rowDefinitions.map((definition, rowIndex) => ({
+    row: definition.row,
     rowIndex,
-    seats: Array.from({ length: SEATS_PER_ROW }, (_, index) => {
+    seats: definition.seats
+      .map((seat) => seatFromDefinition({ ...seat, row: definition.row, rowIndex }))
+      .sort((left, right) => left.number - right.number),
+  }));
+
+  return finalizeSeatMap(rows, entryExits);
+}
+
+export function createSeatMap({ seed = 0, openAnchors = [], seatCount = SEATS_PER_ROW, entryExits = [] } = {}) {
+  const anchors = new Set(openAnchors);
+  const rowDefinitions = SEAT_ROWS.map((row) => ({
+    row,
+    seats: Array.from({ length: seatCount }, (_, index) => {
       const number = index + 1;
       const key = `${row}${number}`;
       const naturallyOpen = ((number * 17 + row.charCodeAt(0) * 7 + seed * 13) % 19) > 2;
-      return { key, row, number, column: visualColumn(number), x: visualColumn(number), y: rowIndex, available: anchors.has(key) || naturallyOpen };
+      return { number, available: anchors.has(key) || naturallyOpen };
     }),
   }));
 
-  return { rows };
+  return createSeatMapFromRows(rowDefinitions, { entryExits });
 }
 
 function isAdjacent(left, right) {
