@@ -404,10 +404,9 @@ function App() {
                 <button className={`filter-toggle ${filtersOpen ? "is-open" : ""}`} type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="result-filters"><SlidersHorizontal size={15} /> Filters {activeFilterCount > 0 && <span>{activeFilterCount}</span>}<ChevronDown size={14} /></button>
               </div>
             </div>
-            <div className="format-filter"><span className="filter-label">Screen type</span><div className="format-tabs" role="tablist" aria-label="Screen type">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}><span>{value}</span><small>{formatCounts[value] ?? 0}</small></button>)}</div></div>
-
             {filtersOpen && <div className="filter-panel" id="result-filters">
               <div className="filter-panel-head"><div><strong>Refine this list</strong><span>Time windows apply to each showing’s local start and end time.</span></div>{activeFilterCount > 0 && <button type="button" className="clear-filters" onClick={clearResultFilters}><RotateCcw size={13} /> Clear filters</button>}</div>
+              <div className="screen-type-filter"><span className="filter-label">Screen type</span><div className="format-tabs" role="tablist" aria-label="Screen type">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}><span>{value}</span><small>{formatCounts[value] ?? 0}</small></button>)}</div></div>
               <div className="filter-grid">
                 <TimeWindowFilter label="Start time" min={startTimeWindow.min} max={startTimeWindow.max} onChange={setStartTimeWindow} />
                 <TimeWindowFilter label="End time" min={endTimeWindow.min} max={endTimeWindow.max} onChange={setEndTimeWindow} />
