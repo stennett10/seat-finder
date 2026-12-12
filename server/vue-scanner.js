@@ -1,7 +1,8 @@
 import fs from "node:fs";
-import { createSeatMap, SEAT_ROWS } from "../src/ranking.js";
+import { createSeatMap } from "../src/ranking.js";
 
 const VUE_ORIGIN = "https://www.myvue.com";
+const VUE_API_ORIGIN = VUE_ORIGIN + "/api/microservice";
 const BOOKING_LINK = /\/book-tickets\/summary\/(\d+)\/([^/]+)\/([^/?#]+)/i;
 
 export function slugify(value) {
@@ -18,29 +19,6 @@ function initials(title) {
   return title.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "SF";
 }
 
-function parseTime(value) {
-  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
-  if (!match) return null;
-  let hour = Number(match[1]);
-  const minute = Number(match[2] || 0);
-  const meridiem = match[3]?.toLowerCase();
-  if (meridiem === "pm" && hour < 12) hour += 12;
-  if (meridiem === "am" && hour === 12) hour = 0;
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-}
-
-function parseDate(value) {
-  const match = value.match(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:\s+(20\d{2}))?/i) || value.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:\s+(20\d{2}))?/i);
-  if (!match) return null;
-  const year = Number(match[3] || new Date().getFullYear());
-  const date = new Date(`${match[1]} ${match[2]} ${year}`);
-  if (Number.isNaN(date.getTime())) return null;
-  return {
-    date: `${String(date.getDate()).padStart(2, "0")} ${date.toLocaleString("en-GB", { month: "short" })} ${year}`,
-    weekday: date.toLocaleString("en-GB", { weekday: "short" }),
-  };
-}
-
 function detectFormat(value) {
   const text = value.toLowerCase();
   if (text.includes("70mm") && text.includes("imax")) return "70mm IMAX";
@@ -54,43 +32,126 @@ function detectRoom(value) {
   return value.match(/\b(?:IMAX|Screen|Auditorium|Studio)\s*\d+\b/i)?.[0] || "Vue screen";
 }
 
-async function readShowings(page, location, filmTitle) {
-  const links = await page.locator('a[href*="/book-tickets/summary/"]').evaluateAll((elements) => elements.map((element) => {
-    const container = element.closest("li, article, section, div") || element;
-    return { href: element.href, text: `${element.innerText || ""} ${container.innerText || ""}`.replace(/\s+/g, " ").trim() };
-  }));
-  const unique = new Map();
-  for (const link of links) unique.set(link.href, link);
+async function fetchVueJson(path) {
+  const response = await fetch(VUE_API_ORIGIN + path, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error("Vue API returned " + response.status + " for " + path);
+  const payload = await response.json();
+  if (payload.responseCode && payload.errorMessage) throw new Error(payload.errorMessage);
+  return payload.result;
+}
 
-  return [...unique.values()].map((link, index) => {
-    const date = parseDate(link.text) || { date: "Date pending", weekday: "" };
-    const times = [...link.text.matchAll(/\b(?:[01]?\d|2[0-3])(?::[0-5]\d)\s*(?:am|pm)?\b|\b(?:1[0-2]|0?\d)\s*(?:am|pm)\b/gi)].map((match) => parseTime(match[0])).filter(Boolean);
-    const booking = link.href.match(BOOKING_LINK);
-    return {
-      id: `vue-${booking?.[3] || `${location.id}-${index}`}`,
-      filmId: slugify(filmTitle),
-      locationId: location.id,
-      date: date.date,
-      weekday: date.weekday,
-      startTime: times[0] || "Time pending",
-      endTime: times[1] || "",
-      format: detectFormat(link.text),
-      room: detectRoom(link.text),
-      price: "See Vue",
-      href: link.href,
-      listingText: link.text,
-      booking,
-    };
+function flattenVueCinemas(groups) {
+  return Array.isArray(groups) ? groups.flatMap((group) => group.cinemas || []) : [];
+}
+
+function pathSlug(value) {
+  try {
+    return new URL(value).pathname.split("/").filter(Boolean)[1] || "";
+  } catch {
+    return "";
+  }
+}
+
+function normalizedCinemaName(value) {
+  return slugify(String(value || "").replace(/[()]/g, " "));
+}
+
+export function findVueFilm(films, filmTitle) {
+  const query = slugify(filmTitle);
+  const exact = films.find((film) => {
+    const filmUrlSlug = pathSlug(film.filmUrl);
+    return slugify(film.filmTitle || "") === query || filmUrlSlug === query;
+  });
+  return exact || films.find((film) => slugify(film.filmTitle || "").includes(query) || query.includes(slugify(film.filmTitle || "")));
+}
+
+export function findVueCinema(cinemas, location) {
+  const byPath = cinemas.find((cinema) => pathSlug(cinema.whatsOnUrl) === location.slug);
+  if (byPath) return byPath;
+  const name = normalizedCinemaName(location.name);
+  const byName = cinemas.find((cinema) => normalizedCinemaName(cinema.cinemaName) === name)
+    || cinemas.find((cinema) => normalizedCinemaName(cinema.fullName) === name);
+  if (byName) return byName;
+  const byItemName = cinemas.filter((cinema) => {
+    const itemName = normalizedCinemaName(cinema.itemName);
+    return itemName.length >= 6 && name.includes(itemName);
+  });
+  return byItemName.length === 1 ? byItemName[0] : undefined;
+}
+
+function dateParts(value) {
+  const match = String(value || "").match(/^(20\d{2})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return {
+    date: String(day).padStart(2, "0") + " " + date.toLocaleString("en-GB", { month: "short", timeZone: "UTC" }) + " " + year,
+    weekday: date.toLocaleString("en-GB", { weekday: "short", timeZone: "UTC" }),
+  };
+}
+
+function timePart(value) {
+  return String(value || "").match(/T(\d{2}:\d{2})/)?.[1] || null;
+}
+
+function sessionText(session) {
+  return [
+    session.screenName,
+    ...(Array.isArray(session.attributes) ? session.attributes.flatMap((attribute) => [attribute.name, attribute.shortName, attribute.value]) : []),
+  ].filter(Boolean).join(" ");
+}
+
+export function mapVueShowings({ film, location, payload }) {
+  const result = Array.isArray(payload) ? payload : payload?.result;
+  const groups = Array.isArray(result?.[0]?.showingGroups) ? result[0].showingGroups : result;
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((group) => {
+    const date = dateParts(group.date);
+    if (!date || !Array.isArray(group.sessions)) return [];
+    return group.sessions.flatMap((session) => {
+      const startTime = timePart(session.showTimeWithTimeZone || session.startTime);
+      const endTime = timePart(session.endTime);
+      if (!session.sessionId || !session.bookingUrl || !startTime || !endTime) return [];
+      if (session.isSoldOut || session.isBookingAvailable === false) return [];
+      const text = sessionText(session);
+      const booking = String(session.bookingUrl).match(BOOKING_LINK);
+      return [{
+        id: "vue-" + (booking?.[3] || session.sessionId),
+        filmId: slugify(film.filmTitle),
+        locationId: location.id,
+        date: date.date,
+        weekday: date.weekday,
+        startTime,
+        endTime,
+        format: detectFormat(text),
+        room: session.screenName || detectRoom(text),
+        price: session.isPriceVisible === false ? "See Vue" : session.formattedPrice || "See Vue",
+        href: new URL(session.bookingUrl, VUE_ORIGIN).href,
+        listingText: text,
+      }];
+    });
   });
 }
 
 function seatKeyFromRecord(record) {
-  const match = `${record.name || ""} ${record.label || ""} ${record.title || ""} ${record.text || ""}`.match(/\b([A-HJ-K])\s*0?(\d{1,2})\b/i);
-  return match ? `${match[1].toUpperCase()}${Number(match[2])}` : null;
+  const value = String(record.name || "") + " " + String(record.label || "") + " " + String(record.title || "") + " " + String(record.text || "");
+  const match = value.match(/\b([A-HJ-K])\s*0?(\d{1,2})\b/i);
+  return match ? match[1].toUpperCase() + Number(match[2]) : null;
 }
 
 function buildSeatMap(records, seed = 0) {
-  const parsed = records.map((record) => ({ key: seatKeyFromRecord(record), unavailable: /occupied|sold|taken|unavailable|disabled|blocked/i.test(`${record.name} ${record.label} ${record.title} ${record.text}`) })).filter((record) => record.key);
+  const parsed = records.map((record) => {
+    const value = String(record.name || "") + " " + String(record.label || "") + " " + String(record.title || "") + " " + String(record.text || "");
+    return {
+      key: seatKeyFromRecord(record),
+      unavailable: /occupied|sold|taken|unavailable|disabled|blocked/i.test(value),
+    };
+  }).filter((record) => record.key);
   if (parsed.length < 10) return null;
   const map = createSeatMap({ seed });
   for (const row of map.rows) {
@@ -102,8 +163,41 @@ function buildSeatMap(records, seed = 0) {
   return map;
 }
 
+function mapVueSeatPayload(payload, seed) {
+  const rows = payload?.result?.seatRows;
+  if (!Array.isArray(rows)) return null;
+  const records = rows.flatMap((row) => (row.columns || []).filter(Boolean).map((seat) => ({
+    name: seat.name,
+    text: [0, 3, 7].includes(seat.seatStatus) ? "available" : "unavailable",
+  })));
+  return buildSeatMap(records, seed);
+}
+
+export function mapVueSeats(payload, seed = 0) {
+  return mapVueSeatPayload(payload, seed);
+}
+
 async function readSeatMap(page, href, seed) {
+  const seatResponse = page.waitForResponse((response) => {
+    try {
+      return response.status() === 200
+        && /\/api\/microservice\/booking\/Session\/\d+\/\d+\/seats$/.test(new URL(response.url()).pathname);
+    } catch {
+      return false;
+    }
+  }, { timeout: 15000 }).catch(() => null);
+
   await page.goto(href, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const structuredResponse = await seatResponse;
+  if (structuredResponse) {
+    try {
+      const seatMap = mapVueSeatPayload(await structuredResponse.json(), seed);
+      if (seatMap) return seatMap;
+    } catch {
+      // Fall through to the visible seat map if Vue's JSON contract is incomplete.
+    }
+  }
+
   await page.waitForTimeout(1200);
   const records = await page.locator('[data-test*="seat"], [class*="seat-map__seat"], [aria-label*="seat" i]').evaluateAll((elements) => elements.map((element) => ({
     name: element.getAttribute("data-seat") || element.getAttribute("data-seat-name") || element.getAttribute("data-testid"),
@@ -114,45 +208,83 @@ async function readSeatMap(page, href, seed) {
   return buildSeatMap(records, seed);
 }
 
+async function readVueSessionPayload(page, film, cinema) {
+  const apiPath = "/showings/cinemas/" + encodeURIComponent(cinema.cinemaId) + "/films";
+  const endpoint = VUE_API_ORIGIN + apiPath + "?filmId=" + encodeURIComponent(film.filmId) + "&minEmbargoLevel=1&includesSession=true&includeSessionAttributes=true";
+  const responsePromise = page.waitForResponse((response) => {
+    try {
+      const url = new URL(response.url());
+      return response.status() === 200
+        && url.pathname === VUE_API_ORIGIN.replace(VUE_ORIGIN, "") + apiPath
+        && url.searchParams.get("filmId") === film.filmId
+        && url.searchParams.get("includesSession") === "true";
+    } catch {
+      return false;
+    }
+  }, { timeout: 30000 }).catch(() => null);
+  const venueSlug = pathSlug(cinema.whatsOnUrl);
+  const filmSlug = pathSlug(film.filmUrl) || slugify(film.filmTitle);
+  await page.goto(VUE_ORIGIN + "/cinema/" + venueSlug + "/film/" + filmSlug, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const apiResponse = await responsePromise;
+  if (apiResponse) return (await apiResponse.json()).result;
+
+  const fallback = await page.evaluate(async (url) => {
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    return { status: response.status, text: await response.text() };
+  }, endpoint);
+  if (fallback.status !== 200) throw new Error("Vue session API returned " + fallback.status + " for " + apiPath);
+  return JSON.parse(fallback.text).result;
+}
+
 export async function scanVue({ filmTitle, locations, onProgress }) {
-  const filmSlug = slugify(filmTitle);
   const warnings = [];
   const showings = [];
+  const films = await fetchVueJson("/showings/films");
+  const film = findVueFilm(Array.isArray(films) ? films : [], filmTitle);
+  if (!film) {
+    return {
+      film: { id: slugify(filmTitle), title: filmTitle, subtitle: "Live Vue scan", initials: initials(filmTitle) },
+      showings: [],
+      warnings: ["Vue did not find a film matching “" + filmTitle + "”."],
+    };
+  }
+  const cinemas = flattenVueCinemas(await fetchVueJson("/showings/cinemas"));
   const { chromium } = await import("playwright");
-  const executablePath = chromium.executablePath();
-  if (!fs.existsSync(executablePath)) throw new Error("Playwright Chromium is not installed. Run `npx playwright install chromium` or use the Docker deployment.");
-  const browser = await chromium.launch({ headless: true, timeout: 30000 });
+  const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH || chromium.executablePath();
+  if (!fs.existsSync(executablePath)) throw new Error("Playwright Chromium is not installed. Run npx playwright install chromium or use the Docker deployment.");
+  const browser = await chromium.launch({ headless: true, executablePath, timeout: 30000 });
 
   try {
     for (const [locationIndex, location] of locations.entries()) {
-      onProgress?.(10 + Math.round((locationIndex / Math.max(1, locations.length)) * 50), `Reading ${location.name}`);
+      onProgress?.(10 + Math.round((locationIndex / Math.max(1, locations.length)) * 50), "Reading " + location.name);
+      const cinema = findVueCinema(cinemas, location);
+      if (!cinema) {
+        warnings.push(location.name + ": Vue venue directory did not contain a matching cinema.");
+        continue;
+      }
+      if (Array.isArray(film.showingInCinemas) && !film.showingInCinemas.map(String).includes(String(cinema.cinemaId))) {
+        warnings.push(location.name + ": Vue has no current showings for " + film.filmTitle + ".");
+        continue;
+      }
       const page = await browser.newPage();
-      const url = `${VUE_ORIGIN}/cinema/${location.slug}/film/${filmSlug}`;
       try {
-        const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
-        if (!response || response.status() >= 400) {
-          warnings.push(`${location.name}: Vue returned ${response?.status() || "no response"} for ${filmTitle}.`);
-          continue;
-        }
-        await page.waitForTimeout(800);
-        const sessions = await readShowings(page, location, filmTitle);
+        const sessionPayload = await readVueSessionPayload(page, film, cinema);
+        const sessions = mapVueShowings({ film, location, payload: sessionPayload });
         if (!sessions.length) {
-          warnings.push(`${location.name}: no bookable showings were found.`);
+          warnings.push(location.name + ": Vue returned no bookable sessions.");
           continue;
         }
         for (const [sessionIndex, session] of sessions.entries()) {
-          onProgress?.(60 + Math.round(((locationIndex + sessionIndex / sessions.length) / Math.max(1, locations.length)) * 35), `Reading seats at ${location.name}`);
-          const seatMap = session.href ? await readSeatMap(page, session.href, locationIndex * 100 + sessionIndex) : null;
+          onProgress?.(60 + Math.round(((locationIndex + sessionIndex / sessions.length) / Math.max(1, locations.length)) * 35), "Reading seats at " + location.name);
+          const seatMap = await readSeatMap(page, session.href, locationIndex * 100 + sessionIndex);
           if (!seatMap) {
-            warnings.push(`${location.name} ${session.startTime}: the seat map was not available.`);
+            warnings.push(location.name + " " + session.startTime + ": the seat map was not available.");
             continue;
           }
           const { listingText, booking, ...showing } = session;
           showing.seatMap = seatMap;
           showings.push(showing);
         }
-      } catch (error) {
-        warnings.push(`${location.name}: ${error.message}`);
       } finally {
         await page.close();
       }
@@ -162,7 +294,7 @@ export async function scanVue({ filmTitle, locations, onProgress }) {
   }
 
   return {
-    film: { id: filmSlug, title: filmTitle, subtitle: "Live Vue scan", initials: initials(filmTitle) },
+    film: { id: slugify(film.filmTitle), title: film.filmTitle, subtitle: "Live Vue scan", initials: initials(film.filmTitle) },
     showings,
     warnings,
   };
@@ -173,12 +305,11 @@ export async function searchVueFilms(query) {
   if (!normalized) return [];
   const typedFilm = { id: slugify(normalized), title: normalized, subtitle: "Search Vue for a new scan", initials: initials(normalized), slug: slugify(normalized), live: true };
   try {
-    const response = await fetch(`${VUE_ORIGIN}/whats-on`);
-    const html = await response.text();
-    const matches = [...html.matchAll(/href="\/film\/([^"/?#]+)"[^>]*>([^<]+)</gi)]
-      .map((match) => ({ id: match[1], slug: match[1], title: match[2].replace(/\s+/g, " ").trim(), subtitle: "Vue film catalogue", initials: initials(match[2]) }))
+    const films = await fetchVueJson("/showings/films");
+    const matches = (Array.isArray(films) ? films : [])
+      .filter((film) => film.filmTitle?.toLowerCase().includes(normalized.toLowerCase()) || slugify(film.filmTitle || "").includes(slugify(normalized)))
+      .map((film) => ({ id: film.filmId, slug: slugify(film.filmTitle), title: film.filmTitle, subtitle: "Vue film catalogue", initials: initials(film.filmTitle) }))
       .filter((film, index, all) => all.findIndex((candidate) => candidate.id === film.id) === index)
-      .filter((film) => film.title.toLowerCase().includes(normalized.toLowerCase()) || film.id.includes(slugify(normalized)))
       .slice(0, 5);
     return [typedFilm, ...matches.filter((film) => film.id !== typedFilm.id)].slice(0, 6);
   } catch {
