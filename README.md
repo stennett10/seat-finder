@@ -35,6 +35,14 @@ The production container builds the UI, installs Chromium for the Vue worker, se
 docker compose up --build -d
 ```
 
+To use the same validated deployment path as the homelab pipeline:
+
+```bash
+./update.sh
+```
+
+The GitHub Actions workflow runs tests, the frontend build, and Compose validation on a GitHub-hosted runner. After those checks pass for `main`, it runs `update.sh` on a self-hosted runner labelled `homelab` and `seat-finder`. That runner must be installed on the Docker host and have permission to run Docker commands. Pull requests are intentionally not executed on the self-hosted runner.
+
 ## Product direction
 
 The UI is a light, paper-toned screening board for late-night cinema planning. The scan recipe, ranked showing list, and seat map form one decision surface. Format is treated as a first-class filter because a seat score is normalized per auditorium and should not be compared blindly across IMAX, Laser, and standard screens.
