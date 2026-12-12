@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findLocation, searchLocations } from "./locations.js";
-import { findVueCinema, findVueFilm, mapVueSeats, mapVueShowings, slugify } from "./vue-scanner.js";
+import { findVueCinema, findVueFilm, mapVueSeats, mapVueShowings, seatEndpointFromBookingHref, slugify } from "./vue-scanner.js";
 
 test("film titles become Vue-compatible slugs", () => {
   assert.equal(slugify("Avengers: Doomsday"), "avengers-doomsday");
@@ -111,17 +111,55 @@ test("Vue session mapper rejects incomplete or unavailable sessions", () => {
   assert.deepEqual(showings, []);
 });
 
+test("Vue session mapper limits JSON scans to showing days and format before seat reads", () => {
+  const session = (id, screenName) => ({
+    sessionId: id,
+    bookingUrl: `/book-tickets/summary/10061/HO00021179/${id}`,
+    startTime: "2026-12-12T14:50:00",
+    endTime: "2026-12-12T17:01:00",
+    screenName,
+    isBookingAvailable: true,
+    isSoldOut: false,
+  });
+  const showings = mapVueShowings({
+    film: { filmTitle: "Focker-in-Law" },
+    location: { id: "lancaster" },
+    referenceDate: new Date("2026-12-12T09:00:00Z"),
+    dateWindowDays: 2,
+    format: "Laser",
+    payload: [
+      { date: "2026-12-12T00:00:00", sessions: [session("laser-1", "Laser 1"), session("standard-1", "Screen 2")] },
+      { date: "2026-12-13T00:00:00", sessions: [session("laser-2", "Laser 1")] },
+      { date: "2026-12-14T00:00:00", sessions: [session("laser-3", "Laser 1")] },
+    ],
+  });
+
+  assert.deepEqual(showings.map((showing) => showing.id), ["vue-laser-1", "vue-laser-2"]);
+});
+
+test("Vue booking links become direct seat JSON endpoints", () => {
+  assert.equal(
+    seatEndpointFromBookingHref("https://www.myvue.com/book-tickets/summary/10061/HO00021179/232266"),
+    "https://www.myvue.com/api/microservice/booking/Session/10061/232266/seats",
+  );
+});
+
 test("Vue seat JSON maps known availability statuses into the ranking model", () => {
   const columns = Array.from({ length: 12 }, (_, index) => ({
     name: "A" + (index + 1),
     seatStatus: index === 1 ? 1 : 0,
-    seatType: index < 2 ? "LUXE" : "STANDARD",
+    areaCategoryCode: index === 0 ? "LUX" : index === 1 ? "ULTRA" : "STANDARD",
   }));
   const seatMap = mapVueSeats({
     result: {
       seatRows: [
         { rowLabel: "A", columns },
         { rowLabel: "B", columns: columns.map((seat) => ({ ...seat, name: seat.name.replace("A", "B") })) },
+      ],
+      areaCategories: [
+        { areaCategoryCode: "LUX", areaName: "Lux" },
+        { areaCategoryCode: "ULTRA", areaName: "Ultra Lux" },
+        { areaCategoryCode: "STANDARD", areaName: "Standard" },
       ],
       entryExitPoints: ["left", "right"],
     },
@@ -131,6 +169,6 @@ test("Vue seat JSON maps known availability statuses into the ranking model", ()
   assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A13"), undefined);
   assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A1").available, true);
   assert.equal(seatMap.rows.find((row) => row.row === "A").seats.find((seat) => seat.key === "A2").available, false);
-  assert.deepEqual(seatMap.seatKinds, [{ key: "luxe", label: "Luxe" }, { key: "standard", label: "Standard" }]);
+  assert.deepEqual(seatMap.seatKinds, [{ key: "lux", label: "Lux" }, { key: "ultra-lux", label: "Ultra Lux" }, { key: "standard", label: "Standard" }]);
   assert.deepEqual(seatMap.entryExits, [{ side: "left", label: "Left entry / exit" }, { side: "right", label: "Right entry / exit" }]);
 });

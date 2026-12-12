@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowUpRight, Check, ChevronDown, Clock3, Crosshair, DoorOpen, Film,
+  ArrowUpRight, CalendarDays, Check, ChevronDown, Clock3, Crosshair, DoorOpen, Film,
   LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, Search,
   Ticket, Users, WandSparkles, X,
 } from "lucide-react";
@@ -36,6 +36,7 @@ function App() {
   const [locationQuery, setLocationQuery] = useState("");
   const [groupSize, setGroupSize] = useState(2);
   const [format, setFormat] = useState("All");
+  const [dateWindowDays, setDateWindowDays] = useState(3);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [scanId, setScanId] = useState("");
@@ -44,6 +45,9 @@ function App() {
   const [scanMessage, setScanMessage] = useState("");
   const [scanWarnings, setScanWarnings] = useState([]);
   const [scanError, setScanError] = useState("");
+  const [scanMode, setScanMode] = useState("json");
+  const [scanTimedOut, setScanTimedOut] = useState(false);
+  const [scanFallbackAvailable, setScanFallbackAvailable] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
 
   const selectedFilm = customFilm || FILMS.find((film) => film.id === selectedFilmId) || FILMS[0];
@@ -137,6 +141,9 @@ function App() {
       setSelectedId(fixture.showings[0]?.id || "");
       setFormat("All");
       setScanStatus("fixture");
+      setScanMode("json");
+      setScanTimedOut(false);
+      setScanFallbackAvailable(false);
       setFilmQuery("");
       setFilmOpen(false);
     } else {
@@ -158,11 +165,15 @@ function App() {
     setScanProgress(scan.progress || 0);
     setScanMessage(scan.statusMessage || "");
     setScanWarnings(scan.warnings || []);
+    setScanMode(scan.scanMode || "json");
+    setScanTimedOut(Boolean(scan.timedOut));
+    setScanFallbackAvailable(Boolean(scan.fallbackAvailable));
     setSelectedId(scan.results?.[0]?.id || scan.showings?.[0]?.id || "");
   };
 
-  const startScan = async () => {
+  const startScan = async (requestedMode = "json") => {
     const filmTitle = filmQuery.trim() || selectedFilm.title;
+    const effectiveMode = requestedMode === "scrape" ? "scrape" : "json";
     if (!filmTitle || isScanning) return;
     setFilmOpen(false);
     setLocationOpen(false);
@@ -172,9 +183,12 @@ function App() {
     setScanStatus("queued");
     setScanProgress(0);
     setScanMessage("Creating scan");
+    setScanMode(effectiveMode);
+    setScanTimedOut(false);
+    setScanFallbackAvailable(false);
     setIsScanning(true);
     try {
-      const response = await createScan({ filmTitle, locationIds: selectedLocationIds, groupSize, format });
+      const response = await createScan({ filmTitle, locationIds: selectedLocationIds, groupSize, format, dateWindowDays, scanMode: effectiveMode });
       let current = response.scan;
       setScanId(current.id);
       setCustomFilm(current.film);
@@ -187,7 +201,11 @@ function App() {
         current = (await getScan(current.id)).scan;
       }
       applyScan(current);
-      if (current.status === "failed") setScanError(current.error || "The scan failed. Check the worker logs for details.");
+      if (current.status === "failed") {
+        setScanError(current.errorCode === "JSON_ENDPOINTS_UNAVAILABLE"
+          ? "Vue JSON endpoints are not working for this scan."
+          : current.error || "The scan failed. Check the worker logs for details.");
+      }
     } catch (error) {
       setScanStatus("failed");
       setScanError(error.message.includes("Failed to fetch") ? "Scan service is unavailable. Start the SeatFinder server or open the Docker deployment." : error.message);
@@ -207,7 +225,8 @@ function App() {
           ? "Scan queued"
           : "Scan in progress";
   const locationName = (id) => locations.find((location) => location.id === id)?.name || LOCATIONS.find((location) => location.id === id)?.name || id;
-  const statusDetail = scanStatus === "fixture" ? "Saved preview data" : scanComplete ? "Seat availability checked" : scanMessage || "Worker is checking selected Vue cinemas";
+  const statusDetail = scanStatus === "fixture" ? "Saved preview data" : scanComplete ? `${scanMode === "scrape" ? "Page scrape" : "JSON scan"} · seat availability checked` : scanMessage || "Worker is checking selected Vue cinemas";
+  const dateWindowLabel = dateWindowDays === 0 ? "All dates" : `Next ${dateWindowDays} showing days`;
 
   return (
     <div className="app-shell">
@@ -235,7 +254,7 @@ function App() {
           <section className="scan-panel" aria-label="Create a seat scan">
             <div className="scan-panel-head">
               <div><h2>Set your search</h2><p>Choose the night, venues, and group you are planning for.</p></div>
-              <span className="scan-panel-note">{selectedLocations.length} {selectedLocations.length === 1 ? "venue" : "venues"} selected</span>
+              <span className="scan-panel-note">{selectedLocations.length} {selectedLocations.length === 1 ? "venue" : "venues"} · {dateWindowLabel}</span>
             </div>
             <div className="scan-controls">
               <div className="control-block film-picker">
@@ -255,6 +274,11 @@ function App() {
                 <div className="group-control"><Users size={16} /><span className="group-control-value"><strong>{groupSize}</strong><small>{groupSize === 1 ? "person" : "people"}</small></span><button aria-label="Decrease group size" onClick={() => setGroupSize((size) => Math.max(1, size - 1))} disabled={groupSize === 1}><Minus size={14} /></button><button aria-label="Increase group size" onClick={() => setGroupSize((size) => Math.min(8, size + 1))} disabled={groupSize === 8}><Plus size={14} /></button></div>
               </div>
 
+              <div className="control-block window-picker">
+                <label htmlFor="date-window">Search window</label>
+                <div className="control-shell select-shell"><CalendarDays size={16} /><select id="date-window" value={dateWindowDays} onChange={(event) => setDateWindowDays(Number(event.target.value))} aria-label="Search date window"><option value="3">Next 3 showing days</option><option value="7">Next 7 showing days</option><option value="0">All dates</option></select></div>
+              </div>
+
               <button className={`scan-action ${isScanning ? "is-loading" : ""}`} onClick={startScan} disabled={isScanning}>{isScanning ? <LoaderCircle size={17} className="spin" /> : <Play size={15} fill="currentColor" />}{isScanning ? "Scanning seats" : filmQuery.trim() ? "Search seats" : "Scan seats"}</button>
             </div>
           </section>
@@ -270,14 +294,14 @@ function App() {
               <section className="results-card">
                 <div className="card-heading"><div><h3>{selectedFilm.title}</h3><p>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} Vue cinemas`} · {groupSize} {groupSize === 1 ? "seat" : "seats"} together</p></div><span className="sort-note">Position first</span></div>
                 {isScanning && <div className="scan-progress"><div className="progress-copy"><span><LoaderCircle size={14} className="spin" /> {scanMessage || "Scanning Vue cinemas"}</span><strong>{scanProgress}%</strong></div><div className="progress-track"><div className="progress-fill" style={{ width: `${Math.max(4, scanProgress)}%` }} /></div></div>}
-                {scanError && <div className="scan-alert"><strong>Scan unavailable</strong><span>{scanError}</span></div>}
+                {scanError && <div className="scan-alert"><strong>Scan unavailable</strong><span>{scanError}</span>{scanFallbackAvailable && <div className="scan-alert-actions"><button className="scan-retry-button" onClick={() => startScan("scrape")}>Try web page scraping</button><button className="scan-retry-button is-secondary" onClick={() => startScan("json")}>Try JSON again</button></div>}</div>}
                 {filteredResults.length > 0 && <div className="results-list" role="listbox" aria-label="Ranked seat results"><div className="list-head" aria-hidden="true"><span>#</span><span>Showing</span><span>Venue / format</span><span>Seats</span><span>Score</span><span /></div>{filteredResults.map((result) => <button className={`result-row ${selected?.id === result.id ? "is-selected" : ""}`} key={result.id} onClick={() => setSelectedId(result.id)} role="option" aria-selected={selected?.id === result.id}><span className="rank-number">{String(result.rank).padStart(2, "0")}</span><span className="showing-cell"><strong>{result.weekday} {formatShowingDate(result.date)}</strong><span><Clock3 size={12} /> {result.startTime}–{result.endTime} <em>{result.available} open</em></span></span><span className="venue-cell"><span className={`format-dot ${result.format.includes("IMAX") ? "is-imax" : result.format === "Laser" ? "is-laser" : "is-standard"}`} /> <span><strong>{result.format}</strong><small>{locationName(result.locationId).replace("Manchester ", "")}</small></span></span><span className="seat-code">{result.bestGroup.seatRange}</span><span className="score-cell"><strong>{result.bestGroup.score}</strong><small>/ 100</small></span><span className="row-arrow"><ArrowUpRight size={16} /></span></button>)}</div>}
                 {filteredResults.length === 0 && <div className="empty-state"><Search size={24} /><strong>{isScanning ? "Looking for showings" : scanStatus === "failed" ? "Scan could not be completed" : liveShowings !== null ? "No seats found in this scan" : "No compatible groups found"}</strong><span>{isScanning ? "The worker is checking the selected Vue cinemas." : scanWarnings[0] || (liveShowings !== null ? "Try another location, format, date, or group size." : "Try another format, location, or a smaller group size.")}</span></div>}
-                {scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>Worker notes</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span></div>}
+                {scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>{scanTimedOut ? "Partial JSON scan" : "Worker notes"}</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span>{scanFallbackAvailable && <div className="scan-alert-actions"><button className="scan-retry-button" onClick={() => startScan("scrape")}>Try web page scraping</button><button className="scan-retry-button is-secondary" onClick={() => startScan("json")}>Try JSON again</button></div>}</div>}
                 <div className="results-footer"><span><i className="legend-dot available-dot" /> Available now</span><span><i className="legend-dot" /> Score normalized per auditorium</span></div>
               </section>
 
-              <aside className="detail-card">{selected ? <><div className="detail-header"><div><h3>{selected.weekday} {selected.date}</h3><p>{selected.startTime} to {selected.endTime}</p></div><span className="rank-badge">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-meta"><span className={`format-tag ${selected.format.includes("IMAX") ? "is-imax" : selected.format === "Laser" ? "is-laser" : "is-standard"}`}>{selected.format}</span><span>{selected.room}</span><span><MapPin size={13} /> {locationName(selected.locationId)}</span></div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" style={{ "--seat-columns": selectedColumnCount }} aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"} ${seat.typeKey ? `kind-${seat.typeKey}` : ""}`} style={{ gridColumn: seat.column + 1 }} key={seat.key} title={`${seat.key}${seat.typeLabel ? ` · ${seat.typeLabel}` : ""}`} />; })}</div>)}</div>{selectedAccessPoints.length > 0 && <div className="access-points" aria-label="Known entry and exit points"><span className="access-points-label"><DoorOpen size={11} /> Entry / exit</span><div className="access-points-list">{selectedAccessPoints.map((point, index) => <span className={`access-point access-point-${point.side}`} key={`${point.side}-${index}`}><i /> {point.label}</span>)}</div></div>}<div className="map-legend"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span>{showSeatKinds && selectedSeatKinds.map((kind) => <span key={kind.key}><i className={`seat-swatch kind-${kind.key}`} /> {kind.label}</span>)}</div></div><div className="seat-recommendation"><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside>
+              <aside className="detail-card">{selected ? <><div className="detail-header"><div><h3>{selected.weekday} {selected.date}</h3><p>{selected.startTime} to {selected.endTime}</p></div><span className="rank-badge">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-meta"><span className={`format-tag ${selected.format.includes("IMAX") ? "is-imax" : selected.format === "Laser" ? "is-laser" : "is-standard"}`}>{selected.format}</span><span>{selected.room}</span><span><MapPin size={13} /> {locationName(selected.locationId)}</span></div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" style={{ "--seat-columns": selectedColumnCount }} aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"} ${seat.typeKey ? `kind-${seat.typeKey}` : ""}`} style={{ gridColumn: seat.column + 1 }} key={seat.key} title={`${seat.key}${seat.typeLabel ? ` · ${seat.typeLabel}` : ""}`} />; })}</div>)}</div>{selectedAccessPoints.length > 0 && <div className="access-points" aria-label="Known entry and exit points"><span className="access-points-label"><DoorOpen size={11} /> Entry / exit</span><div className="access-points-list">{selectedAccessPoints.map((point, index) => <span className={`access-point access-point-${point.side}`} key={`${point.side}-${index}`}><i /> {point.label}</span>)}</div></div>}<div className="map-legend"><div className="map-legend-group" aria-label="Seat status"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span></div>{showSeatKinds && <div className="map-legend-group seat-kind-legend" aria-label="Seat type"><strong>Seat type</strong>{selectedSeatKinds.map((kind) => <span key={kind.key}><i className={`seat-swatch kind-${kind.key}`} /> {kind.label}</span>)}</div>}</div></div><div className="seat-recommendation"><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside>
             </div>
           </section>
 

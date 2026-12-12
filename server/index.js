@@ -50,6 +50,11 @@ app.post("/api/scans", (request, response) => {
   const locations = requestedLocationIds.map(findLocation).filter(Boolean);
   const groupSize = Math.max(1, Math.min(8, Number(request.body.groupSize) || 1));
   const format = request.body.format ? String(request.body.format) : "All";
+  const scanMode = request.body.scanMode === "scrape" ? "scrape" : "json";
+  const requestedDateWindowDays = Number(request.body.dateWindowDays);
+  const dateWindowDays = Number.isFinite(requestedDateWindowDays)
+    ? Math.max(0, Math.min(31, requestedDateWindowDays))
+    : 3;
   if (!filmTitle) return response.status(400).json({ error: "filmTitle is required" });
   if (!locations.length) return response.status(400).json({ error: "Select at least one Vue cinema" });
 
@@ -60,6 +65,8 @@ app.post("/api/scans", (request, response) => {
     locations,
     groupSize,
     format,
+    scanMode,
+    dateWindowDays,
     showings: [],
     results: [],
     warnings: [],
@@ -78,14 +85,42 @@ async function runQueue() {
     workerRunning = false;
     return runQueue();
   }
-  store.update(scanId, { status: "running", progress: 4, statusMessage: "Starting Vue worker" });
+  store.update(scanId, { status: "running", progress: 4, statusMessage: scan.scanMode === "scrape" ? "Starting page-scrape worker" : "Starting JSON worker" });
   try {
-    const result = await scanVue({ filmTitle: scan.filmTitle, locations: scan.locations, onProgress: (progress, statusMessage) => store.update(scanId, { progress, statusMessage }) });
+    const result = await scanVue({
+      filmTitle: scan.filmTitle,
+      locations: scan.locations,
+      format: scan.format,
+      dateWindowDays: scan.dateWindowDays,
+      mode: scan.scanMode,
+      onProgress: (progress, statusMessage) => store.update(scanId, { progress, statusMessage }),
+    });
     const showings = result.showings.filter((showing) => scan.format === "All" || showing.format === scan.format);
     const results = rankShowings(showings, scan.groupSize);
-    store.update(scanId, { status: "complete", progress: 100, statusMessage: results.length ? "Scan complete" : "No compatible groups found", completedAt: new Date().toISOString(), film: result.film, showings, results, warnings: result.warnings });
+    store.update(scanId, {
+      status: "complete",
+      progress: 100,
+      statusMessage: result.timedOut ? "Partial scan complete" : results.length ? "Scan complete" : "No compatible groups found",
+      completedAt: new Date().toISOString(),
+      film: result.film,
+      showings,
+      results,
+      warnings: result.warnings,
+      scanMode: result.scanMode || scan.scanMode,
+      timedOut: Boolean(result.timedOut),
+      fallbackAvailable: Boolean(result.fallbackAvailable),
+      stats: result.stats,
+    });
   } catch (error) {
-    store.update(scanId, { status: "failed", progress: 100, error: error.message, statusMessage: "Scan failed", completedAt: new Date().toISOString() });
+    store.update(scanId, {
+      status: "failed",
+      progress: 100,
+      error: error.message,
+      errorCode: error.code || "SCAN_FAILED",
+      statusMessage: "Scan failed",
+      completedAt: new Date().toISOString(),
+      fallbackAvailable: scan.scanMode === "json",
+    });
   } finally {
     workerRunning = false;
     void runQueue();

@@ -92,7 +92,7 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .scan-panel-note { padding-top: 3px; color: #aebbc8; font-size: 11px; white-space: nowrap; }
 
-.scan-controls { display: grid; grid-template-columns: minmax(245px, 1.3fr) minmax(220px, 1fr) minmax(150px, .6fr) auto; align-items: end; gap: 12px; }
+.scan-controls { display: grid; grid-template-columns: minmax(245px, 1.25fr) minmax(210px, 1fr) minmax(140px, .55fr) minmax(155px, .75fr) auto; align-items: end; gap: 12px; }
 
 .control-block { position: relative; min-width: 0; }
 
@@ -105,6 +105,10 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 .control-shell input { width: 100%; min-width: 0; color: #fff; background: transparent; border: 0; outline: 0; font-size: 12px; }
 
 .control-shell input::placeholder { color: #b6c2cd; opacity: .9; }
+
+.select-shell select { min-width: 0; flex: 1; color: #fff; background: transparent; border: 0; outline: 0; font: inherit; font-size: 12px; }
+
+.select-shell option { color: var(--ink); background: #fff; }
 
 .control-shell > button { display: grid; place-items: center; padding: 0; color: #cbd7e2; background: transparent; border: 0; }
 
@@ -304,11 +308,21 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .progress-fill { height: 100%; background: var(--cobalt); border-radius: inherit; transition: width .25s ease-out; }
 
-.scan-alert, .scan-warning { display: flex; align-items: baseline; gap: 9px; margin: 14px 19px 0; padding: 11px 12px; color: var(--ink-soft); background: var(--vermilion-soft); border: 1px solid #f2cfc8; border-radius: 8px; font-size: 10px; line-height: 1.4; }
+.scan-alert, .scan-warning { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; margin: 14px 19px 0; padding: 11px 12px; color: var(--ink-soft); background: var(--vermilion-soft); border: 1px solid #f2cfc8; border-radius: 8px; font-size: 10px; line-height: 1.4; }
 
 .scan-alert strong, .scan-warning strong { flex: 0 0 auto; color: var(--danger); font-weight: 800; }
 
 .scan-warning { margin-top: 0; border-top: 0; border-radius: 0 0 8px 8px; }
+
+.scan-alert-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
+
+.scan-retry-button { padding: 6px 8px; color: #fff; background: var(--danger); border: 1px solid var(--danger); border-radius: 6px; font-size: 9px; font-weight: 800; }
+
+.scan-retry-button:hover { background: #b83c35; border-color: #b83c35; }
+
+.scan-retry-button.is-secondary { color: var(--danger); background: transparent; }
+
+.scan-retry-button.is-secondary:hover { color: #fff; background: var(--danger); }
 
 .empty-state { display: grid; place-items: center; gap: 8px; padding: 56px 22px; color: var(--muted); text-align: center; }
 
@@ -360,13 +374,25 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .seat-cell.kind-premium { box-shadow: inset 0 -2px #b8a2ff; }
 
-.seat-cell[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium) { box-shadow: inset 0 -2px #e4bd67; }
+.seat-cell.kind-lux { border-color: #e4bd67; box-shadow: inset 0 -2px #e4bd67; }
+
+.seat-cell.kind-ultra-lux { border-color: #aeb8ff; border-radius: 50%; box-shadow: inset 0 0 0 1px #aeb8ff; }
+
+.seat-cell.kind-lux-saver { border-color: #5cd0a4; border-style: dashed; }
+
+.seat-cell.kind-lux-super-saver { border-color: #ff9f89; border-style: dotted; }
+
+.seat-cell[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { box-shadow: inset 0 -2px #e4bd67; }
 
 .seat-cell.is-picked.kind-luxe { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
 
 .seat-cell.is-picked.kind-premium { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #d5c8ff; }
 
-.seat-cell.is-picked[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium) { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
+.seat-cell.is-picked.kind-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
+
+.seat-cell.is-picked.kind-ultra-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 0 0 1px #e0e4ff; }
+
+.seat-cell.is-picked[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
 
 .access-points { display: grid; gap: 7px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #263b50; }
 
@@ -380,9 +406,15 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .access-point > i { display: inline-block; width: 6px; height: 6px; background: #e4bd67; border: 1px solid #ffe19a; border-radius: 50%; }
 
-.map-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 15px; color: #aebdca; font-size: 9px; }
+.map-legend { display: grid; gap: 8px; margin-top: 15px; color: #aebdca; font-size: 9px; }
+
+.map-legend-group { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+
+.map-legend-group strong { color: #e4bd67; font-size: 8px; letter-spacing: .1em; text-transform: uppercase; }
 
 .map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+.seat-kind-legend { padding-top: 8px; border-top: 1px solid #263b50; }
 
 .seat-swatch { display: inline-block; width: 8px; height: 8px; border: 1px solid #506376; border-radius: 2px; }
 
@@ -396,7 +428,15 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .seat-swatch.kind-premium { background: #b8a2ff; border-color: #d5c8ff; }
 
-.seat-swatch[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium) { background: #e4bd67; border-color: #ffe19a; }
+.seat-swatch.kind-lux { background: #e4bd67; border-color: #ffe19a; }
+
+.seat-swatch.kind-ultra-lux { background: #aeb8ff; border-color: #e0e4ff; border-radius: 50%; }
+
+.seat-swatch.kind-lux-saver { background: #5cd0a4; border-color: #b4f0d4; border-style: dashed; }
+
+.seat-swatch.kind-lux-super-saver { background: #ff9f89; border-color: #ffd0c5; border-style: dotted; }
+
+.seat-swatch[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { background: #e4bd67; border-color: #ffe19a; }
 
 .seat-recommendation { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-top: 18px; padding: 15px 0 17px; border-bottom: 1px solid #3a5065; }
 
