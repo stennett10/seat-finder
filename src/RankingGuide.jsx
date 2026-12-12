@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpen, CircleHelp, Crosshair, ScanLine, Users } from "luc
 
 const sections = [
   ["contiguous-groups", "Contiguous groups"],
-  ["visual-centre", "Rear-row visual centre"],
+  ["visual-centre", "Screen-centred geometry"],
   ["auditorium-scores", "Auditorium-normalized scores"],
   ["availability-evidence", "Availability evidence"],
   ["limitations", "Limits and fixture data"],
@@ -53,11 +53,11 @@ export default function RankingGuide({ onBack }) {
               </section>
 
               <section id="visual-centre" className="article-section">
-                <h2>Prefer the rear-row visual centre</h2>
-                <p>For every qualifying group, the model calculates its centre point from the seat coordinates. The target is the midpoint of the rear row: a practical proxy for a centred, farther-back view of the screen.</p>
-                <div className="method-diagram" aria-label="Diagram showing the rear row visual centre as the target point">
+                <h2>Prefer the screen-centred geometry</h2>
+                <p>For every qualifying group, the model calculates its centre point from the physical seat coordinates. The target is the centre of the screen width, while the rear row still anchors the preferred viewing depth.</p>
+                <div className="method-diagram" aria-label="Diagram showing the screen centre as the target point">
                   <div className="diagram-screen">SCREEN</div>
-                  <div className="diagram-rows"><span>front</span><i /><i /><i /><i /><strong><b aria-hidden="true" /> rear row · visual centre</strong></div>
+                  <div className="diagram-rows"><span>front</span><i /><i /><i /><i /><strong><b aria-hidden="true" /> screen centre · rear row preferred</strong></div>
                 </div>
                 <p>Distance from that target reduces the score. Groups with a wider spread also receive a small penalty, which keeps the centre of a group meaningful rather than rewarding a loosely distributed set of seats.</p>
               </section>
@@ -82,7 +82,7 @@ export default function RankingGuide({ onBack }) {
               <section id="limitations" className="article-section article-section--last">
                 <h2>Know the limits of the current model</h2>
                 <p>Before a live scan runs, the app shows saved fixture data. That preview is useful for demonstrating the workflow, but it is not a current Vue inventory and should not be read as a live promise.</p>
-                <p>The current seat model also uses SeatFinder’s row-and-seat coordinate system. A live scan fills that model with the seat states it can read from Vue; it does not independently verify every auditorium’s physical layout, aisles, sightlines, accessible seating, recliners, or premium-seat rules. If the source markup changes or the map is incomplete, SeatFinder may omit the showing or add a worker warning.</p>
+                <p>When Vue provides column positions and large-seat metadata, the live model preserves them for both the map and ranking. It still does not independently verify every auditorium’s aisles, sightlines, accessible seating, or premium-seat rules. If the source payload changes or the map is incomplete, SeatFinder may omit the showing or add a worker warning.</p>
                 <div className="limitation-note"><strong>The short version</strong><span>SeatFinder is a fast way to narrow the field. Vue remains the source of truth at checkout.</span></div>
               </section>
             </div>

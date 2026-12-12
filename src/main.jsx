@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowUpRight, CalendarDays, Check, ChevronDown, Clock3, Crosshair, DoorOpen, Film,
-  LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, Search,
+  LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, RotateCcw, Search, SlidersHorizontal,
   Star, Ticket, Users, WandSparkles, X,
 } from "lucide-react";
 import { createScan, getScan, searchFilms } from "./api";
@@ -13,6 +13,35 @@ import "./styles.css";
 
 const formats = ["All", "70mm IMAX", "Laser", "Standard"];
 const FAVOURITE_LOCATION_IDS_KEY = "seatfinder:favourite-location-ids";
+const FULL_DAY_MINUTES = 24 * 60;
+const FILTER_STEP_MINUTES = 30;
+
+function timeToMinutes(value) {
+  const [hours, minutes] = String(value || "").split(":").map(Number);
+  return Number.isFinite(hours) && Number.isFinite(minutes) ? (hours * 60) + minutes : null;
+}
+
+function formatTimeWindow(minutes) {
+  if (minutes >= FULL_DAY_MINUTES) return "24:00";
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function TimeWindowFilter({ label, min, max, onChange }) {
+  const rangeStart = `${(min / FULL_DAY_MINUTES) * 100}%`;
+  const rangeWidth = `${((max - min) / FULL_DAY_MINUTES) * 100}%`;
+  const updateMin = (event) => onChange({ min: Math.min(Number(event.target.value), max - FILTER_STEP_MINUTES), max });
+  const updateMax = (event) => onChange({ min, max: Math.max(Number(event.target.value), min + FILTER_STEP_MINUTES) });
+
+  return <fieldset className="filter-group time-filter">
+    <legend>{label}</legend>
+    <div className="filter-range-heading"><strong>{min === 0 && max === FULL_DAY_MINUTES ? "Any time" : `${formatTimeWindow(min)} – ${formatTimeWindow(max)}`}</strong><span>local time</span></div>
+    <div className="range-slider" style={{ "--range-start": rangeStart, "--range-width": rangeWidth }}>
+      <input className="range-input range-input-min" type="range" min="0" max={FULL_DAY_MINUTES} step={FILTER_STEP_MINUTES} value={min} onChange={updateMin} aria-label={`${label} from`} />
+      <input className="range-input range-input-max" type="range" min="0" max={FULL_DAY_MINUTES} step={FILTER_STEP_MINUTES} value={max} onChange={updateMax} aria-label={`${label} to`} />
+    </div>
+    <div className="range-endpoints"><span>00:00</span><span>24:00</span></div>
+  </fieldset>;
+}
 
 function readFavouriteLocationIds() {
   try {
@@ -51,6 +80,12 @@ function App() {
   const [dateWindowDays, setDateWindowDays] = useState(3);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [startTimeWindow, setStartTimeWindow] = useState({ min: 0, max: FULL_DAY_MINUTES });
+  const [endTimeWindow, setEndTimeWindow] = useState({ min: 0, max: FULL_DAY_MINUTES });
+  const [minimumScore, setMinimumScore] = useState(0);
+  const [seatType, setSeatType] = useState("All");
+  const [minimumOpenSeats, setMinimumOpenSeats] = useState(0);
   const [scanId, setScanId] = useState("");
   const [scanStatus, setScanStatus] = useState("fixture");
   const [scanProgress, setScanProgress] = useState(0);
@@ -85,18 +120,46 @@ function App() {
   const rankedResults = useMemo(() => rankShowings(
     selectedLocationShowings.filter((showing) => format === "All" || showing.format === format),
     groupSize,
-  ), [selectedLocationShowings, format, groupSize]);
+    { seatTypeKey: seatType === "All" ? null : seatType },
+  ), [selectedLocationShowings, format, groupSize, seatType]);
+  const seatTypeOptions = useMemo(() => {
+    const types = new Map();
+    selectedLocationShowings.forEach((showing) => {
+      const kinds = showing.seatMap?.seatKinds || [];
+      if (kinds.length === 0) types.set("standard", { key: "standard", label: "Standard" });
+      kinds.forEach((kind) => types.set(kind.key, kind));
+    });
+    return [{ key: "All", label: "Any seat type" }, ...types.values()];
+  }, [selectedLocationShowings]);
   const filteredResults = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return rankedResults;
-    return rankedResults.filter((result) => `${result.date} ${result.startTime} ${result.bestGroup.seatRange} ${result.locationId}`.toLowerCase().includes(query));
-  }, [rankedResults, search]);
+    return rankedResults.filter((result) => {
+      const startMinutes = timeToMinutes(result.startTime);
+      const endMinutes = timeToMinutes(result.endTime);
+      const matchesQuery = !query || `${result.date} ${result.startTime} ${result.endTime} ${result.bestGroup.seatRange} ${result.format} ${result.room} ${result.locationId}`.toLowerCase().includes(query);
+      return matchesQuery
+        && startMinutes !== null && startMinutes >= startTimeWindow.min && startMinutes <= startTimeWindow.max
+        && endMinutes !== null && endMinutes >= endTimeWindow.min && endMinutes <= endTimeWindow.max
+        && result.bestGroup.score >= minimumScore
+        && result.available >= minimumOpenSeats;
+    });
+  }, [rankedResults, search, startTimeWindow, endTimeWindow, minimumScore, minimumOpenSeats]);
   const selected = filteredResults.find((result) => result.id === selectedId) ?? filteredResults[0] ?? null;
-  const bestGroup = rankedResults[0]?.bestGroup;
+  const activeFilterCount = [
+    format !== "All",
+    startTimeWindow.min > 0 || startTimeWindow.max < FULL_DAY_MINUTES,
+    endTimeWindow.min > 0 || endTimeWindow.max < FULL_DAY_MINUTES,
+    minimumScore > 0,
+    seatType !== "All",
+    minimumOpenSeats > 0,
+  ].filter(Boolean).length;
+
+  useEffect(() => {
+    if (seatType !== "All" && !seatTypeOptions.some((option) => option.key === seatType)) setSeatType("All");
+  }, [seatType, seatTypeOptions]);
   const scanComplete = scanStatus === "fixture" || scanStatus === "complete";
   const selectedSeatKinds = selected?.seatMap?.seatKinds || [];
   const selectedAccessPoints = selected?.seatMap?.entryExits || [];
-  const selectedColumnCount = selected?.seatMap?.columnCount || 1;
   const showSeatKinds = selectedSeatKinds.length > 1 || selectedSeatKinds.some((kind) => kind.key !== "standard");
 
   useEffect(() => {
@@ -252,6 +315,14 @@ function App() {
   const locationName = (id) => locations.find((location) => location.id === id)?.name || LOCATIONS.find((location) => location.id === id)?.name || id;
   const statusDetail = scanStatus === "fixture" ? "Saved preview data" : scanComplete ? `${scanMode === "scrape" ? "Page scrape" : "JSON scan"} · seat availability checked` : scanMessage || "Worker is checking selected Vue cinemas";
   const dateWindowLabel = dateWindowDays === 0 ? "All dates" : `Next ${dateWindowDays} showing days`;
+  const clearResultFilters = () => {
+    setFormat("All");
+    setStartTimeWindow({ min: 0, max: FULL_DAY_MINUTES });
+    setEndTimeWindow({ min: 0, max: FULL_DAY_MINUTES });
+    setMinimumScore(0);
+    setSeatType("All");
+    setMinimumOpenSeats(0);
+  };
 
   const renderLocationOption = (location) => {
     const checked = selectedLocationIds.includes(location.id);
@@ -324,10 +395,24 @@ function App() {
 
           <section className="results-section" aria-label="Seat scan results">
             <div className="results-toolbar">
-              <div><h2>Ranked showings</h2><p>{filteredResults.length} available options · strongest contiguous groups first</p></div>
-              <label className="results-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a date, seat, or cinema" aria-label="Search ranked showings" /></label>
+              <div><h2>Ranked showings</h2><p>{filteredResults.length === rankedResults.length ? `${filteredResults.length} available options` : `${filteredResults.length} of ${rankedResults.length} options`} · strongest contiguous groups first</p></div>
+              <div className="results-actions">
+                <label className="results-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a date, seat, or cinema" aria-label="Search ranked showings" /></label>
+                <button className={`filter-toggle ${filtersOpen ? "is-open" : ""}`} type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="result-filters"><SlidersHorizontal size={15} /> Filters {activeFilterCount > 0 && <span>{activeFilterCount}</span>}<ChevronDown size={14} /></button>
+              </div>
             </div>
-            <div className="format-tabs" role="tablist" aria-label="Screening format">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}><span>{value}</span><small>{formatCounts[value] ?? 0}</small></button>)}</div>
+            <div className="format-filter"><span className="filter-label">Screen type</span><div className="format-tabs" role="tablist" aria-label="Screen type">{formats.map((value) => <button key={value} className={format === value ? "is-selected" : ""} onClick={() => setFormat(value)} role="tab" aria-selected={format === value}><span>{value}</span><small>{formatCounts[value] ?? 0}</small></button>)}</div></div>
+
+            {filtersOpen && <div className="filter-panel" id="result-filters">
+              <div className="filter-panel-head"><div><strong>Refine this list</strong><span>Time windows apply to each showing’s local start and end time.</span></div>{activeFilterCount > 0 && <button type="button" className="clear-filters" onClick={clearResultFilters}><RotateCcw size={13} /> Clear filters</button>}</div>
+              <div className="filter-grid">
+                <TimeWindowFilter label="Start time" min={startTimeWindow.min} max={startTimeWindow.max} onChange={setStartTimeWindow} />
+                <TimeWindowFilter label="End time" min={endTimeWindow.min} max={endTimeWindow.max} onChange={setEndTimeWindow} />
+                <label className="filter-group filter-select"><span>Minimum score</span><div className="select-filter-shell"><select value={minimumScore} onChange={(event) => setMinimumScore(Number(event.target.value))} aria-label="Minimum seat score"><option value="0">Any score</option><option value="80">80 / 100 or better</option><option value="85">85 / 100 or better</option><option value="90">90 / 100 or better</option><option value="95">95 / 100 or better</option></select><ChevronDown size={14} /></div></label>
+                <label className="filter-group filter-select"><span>Seat type</span><div className="select-filter-shell"><select value={seatType} onChange={(event) => setSeatType(event.target.value)} aria-label="Seat type">{seatTypeOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select><ChevronDown size={14} /></div></label>
+                <label className="filter-group filter-select"><span>Open seats at least</span><div className="select-filter-shell"><select value={minimumOpenSeats} onChange={(event) => setMinimumOpenSeats(Number(event.target.value))} aria-label="Minimum open seats"><option value="0">Any availability</option><option value="2">2 seats</option><option value="10">10 seats</option><option value="20">20 seats</option><option value="50">50 seats</option></select><ChevronDown size={14} /></div></label>
+              </div>
+            </div>}
 
             <div className="work-grid">
               <section className="results-card">
@@ -340,11 +425,11 @@ function App() {
                 <div className="results-footer"><span><i className="legend-dot available-dot" /> Available now</span><span><i className="legend-dot" /> Score normalized per auditorium</span></div>
               </section>
 
-              <aside className="detail-card">{selected ? <><div className="detail-header"><div><h3>{selected.weekday} {selected.date}</h3><p>{selected.startTime} to {selected.endTime}</p></div><span className="rank-badge">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-meta"><span className={`format-tag ${selected.format.includes("IMAX") ? "is-imax" : selected.format === "Laser" ? "is-laser" : "is-standard"}`}>{selected.format}</span><span>{selected.room}</span><span><MapPin size={13} /> {locationName(selected.locationId)}</span></div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" style={{ "--seat-columns": selectedColumnCount }} aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"} ${seat.typeKey ? `kind-${seat.typeKey}` : ""}`} style={{ gridColumn: seat.column + 1 }} key={seat.key} title={`${seat.key}${seat.typeLabel ? ` · ${seat.typeLabel}` : ""}`} />; })}</div>)}</div>{selectedAccessPoints.length > 0 && <div className="access-points" aria-label="Known entry and exit points"><span className="access-points-label"><DoorOpen size={11} /> Entry / exit</span><div className="access-points-list">{selectedAccessPoints.map((point, index) => <span className={`access-point access-point-${point.side}`} key={`${point.side}-${index}`}><i /> {point.label}</span>)}</div></div>}<div className="map-legend"><div className="map-legend-group" aria-label="Seat status"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span></div>{showSeatKinds && <div className="map-legend-group seat-kind-legend" aria-label="Seat type"><strong>Seat type</strong>{selectedSeatKinds.map((kind) => <span key={kind.key}><i className={`seat-swatch kind-${kind.key}`} /> {kind.label}</span>)}</div>}</div></div><div className="seat-recommendation"><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside>
+              <aside className="detail-card">{selected ? <><div className="detail-header"><div><h3>{selected.weekday} {selected.date}</h3><p>{selected.startTime} to {selected.endTime}</p></div><span className="rank-badge">#{String(selected.rank).padStart(2, "0")}</span></div><div className="detail-meta"><span className={`format-tag ${selected.format.includes("IMAX") ? "is-imax" : selected.format === "Laser" ? "is-laser" : "is-standard"}`}>{selected.format}</span><span>{selected.room}</span><span><MapPin size={13} /> {locationName(selected.locationId)}</span></div><div className="seat-map-wrap"><div className="screen-label"><span /> Screen <span /></div><div className="seat-map" style={{ "--seat-layout-width": selected.seatMap.layoutWidth || 1 }} aria-label={`Seat map with ${selected.bestGroup.seatRange} selected`}>{selected.seatMap.rows.map((row) => <div className={`seat-row ${row.row === "K" ? "rear-row" : ""}`} key={row.row}><span className="row-label">{row.row}</span>{row.seats.map((seat) => { const picked = selected.bestGroup.seatKeys.includes(seat.key); const layoutWidth = selected.seatMap.layoutWidth || 1; return <span className={`seat-cell ${picked ? "is-picked" : seat.available ? "is-open" : "is-taken"} ${seat.typeKey ? `kind-${seat.typeKey}` : ""}`} style={{ "--seat-left": (seat.x - seat.width / 2) / layoutWidth, "--seat-width": seat.width / layoutWidth }} key={seat.key} title={`${seat.key}${seat.typeLabel ? ` · ${seat.typeLabel}` : ""}`} />; })}</div>)}</div>{selectedAccessPoints.length > 0 && <div className="access-points" aria-label="Known entry and exit points"><span className="access-points-label"><DoorOpen size={11} /> Entry / exit</span><div className="access-points-list">{selectedAccessPoints.map((point, index) => <span className={`access-point access-point-${point.side}`} key={`${point.side}-${index}`}><i /> {point.label}</span>)}</div></div>}<div className="map-legend"><div className="map-legend-group" aria-label="Seat status"><span><i className="seat-swatch picked" /> {selected.bestGroup.seatRange} selected</span><span><i className="seat-swatch open" /> Open</span><span><i className="seat-swatch taken" /> Taken</span></div>{showSeatKinds && <div className="map-legend-group seat-kind-legend" aria-label="Seat type"><strong>Seat type</strong>{selectedSeatKinds.map((kind) => <span key={kind.key}><i className={`seat-swatch kind-${kind.key}`} /> {kind.label}</span>)}</div>}</div></div><div className="seat-recommendation"><div><span>Best group for {groupSize}</span><strong>{selected.bestGroup.seatRange}</strong><p>{selected.bestGroup.reason}. All seats are adjacent.</p></div><div className="callout-score"><strong>{selected.bestGroup.score}</strong><span>/ 100</span></div></div><div className="detail-specs"><div><span>Tickets from</span><strong>{selected.price}</strong></div><div><span>Open seats</span><strong>{selected.available}</strong></div><div><span>Scan age</span><strong>{scanComplete ? (scanStatus === "fixture" ? "Saved" : "Now") : "Working"}</strong></div></div>{selected.href && <a className="booking-button" href={selected.href} target="_blank" rel="noreferrer"><Ticket size={16} /> Open Vue booking <ArrowUpRight size={15} /></a>}</> : <div className="empty-detail"><MapPinned size={24} /><strong>No compatible group</strong><span>Choose another filter or reduce the group size.</span></div>}</aside>
             </div>
           </section>
 
-          <footer className="method-note"><WandSparkles size={16} /><span><strong>How SeatFinder scores groups</strong> Contiguous seats are measured by group centre against the rear-row visual centre. Each auditorium is normalized independently.</span><button ref={guideTriggerRef} type="button" onClick={openRankingGuide}><WandSparkles size={14} /> Read the ranking guide</button></footer>
+          <footer className="method-note"><WandSparkles size={16} /><span><strong>How SeatFinder scores groups</strong> Contiguous seats are measured against the screen centre using each row’s physical seat geometry. Each auditorium is normalized independently.</span><button ref={guideTriggerRef} type="button" onClick={openRankingGuide}><WandSparkles size={14} /> Read the ranking guide</button></footer>
         </div>
       </main>}
     </div>

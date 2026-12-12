@@ -252,6 +252,9 @@ function buildSeatMap(records, seed = 0, entryExits = []) {
       key,
       typeKey: seatTypeKey(typeLabel),
       typeLabel,
+      layoutColumn: record.layoutColumn ?? record.columnIndex,
+      layoutRowIndex: record.layoutRowIndex ?? record.rowIndex,
+      largeSeats: Boolean(record.largeSeats),
       available: typeof record.available === "boolean"
         ? record.available
         : !/occupied|sold|taken|unavailable|disabled|blocked/i.test(value),
@@ -263,16 +266,18 @@ function buildSeatMap(records, seed = 0, entryExits = []) {
     const match = record.key.match(/^([A-Z]+)(\d+)$/);
     if (!match) continue;
     const row = match[1];
-    const seats = rows.get(row) || [];
-    if (!seats.some((seat) => seat.number === Number(match[2]))) seats.push({
+    const definition = rows.get(row) || { row, rowIndex: record.layoutRowIndex, seats: [] };
+    if (!definition.seats.some((seat) => seat.number === Number(match[2]))) definition.seats.push({
       number: Number(match[2]),
       available: record.available,
       typeKey: record.typeKey,
       typeLabel: record.typeLabel,
+      layoutColumn: record.layoutColumn,
+      largeSeats: record.largeSeats,
     });
-    rows.set(row, seats);
+    rows.set(row, definition);
   }
-  return createSeatMapFromRows([...rows.entries()].map(([row, seats]) => ({ row, seats })), { entryExits });
+  return createSeatMapFromRows([...rows.values()], { entryExits });
 }
 
 function mapVueSeatPayload(payload, seed) {
@@ -282,10 +287,16 @@ function mapVueSeatPayload(payload, seed) {
   const areaNamesByCode = new Map((result.areaCategories || [])
     .filter((category) => category?.areaCategoryCode && category?.areaName)
     .map((category) => [String(category.areaCategoryCode), category.areaName]));
+  const areaGeometryByCode = new Map((result.areaCategories || [])
+    .filter((category) => category?.areaCategoryCode)
+    .map((category) => [String(category.areaCategoryCode), category]));
   const records = rows.flatMap((row) => (row.columns || []).filter(Boolean).map((seat) => ({
     ...seat,
     name: seatNameForRow(row.rowLabel || row.label, seat),
     seatTypeName: areaNamesByCode.get(String(seat.areaCategoryCode)) || seat.seatTypeName,
+    layoutColumn: seat.columnIndex,
+    layoutRowIndex: row.rowIndex,
+    largeSeats: Boolean(areaGeometryByCode.get(String(seat.areaCategoryCode))?.largeSeats),
     available: [0, 3, 7].includes(seat.seatStatus),
   })));
   return buildSeatMap(records, seed, accessPointsFromPayload(payload));
@@ -375,6 +386,8 @@ async function readSeatMap(page, href, seed) {
     title: element.getAttribute("title"),
     text: element.innerText || "",
     seatTypeName: element.getAttribute("data-seat-type") || element.getAttribute("data-seat-category"),
+    columnIndex: Number(element.getAttribute("data-column")) || undefined,
+    rowIndex: Number(element.getAttribute("data-row")) || undefined,
     available: !element.matches('[aria-disabled="true"], [disabled], .disabled, [class*="unavailable" i], [class*="occupied" i]'),
   })));
   const accessPoints = await page.locator('[data-test*="entrance"], [data-test*="exit"], [class*="entrance"], [class*="exit"]').evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label") || element.getAttribute("title") || element.innerText || "").filter(Boolean));

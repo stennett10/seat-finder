@@ -172,3 +172,26 @@ test("Vue seat JSON maps known availability statuses into the ranking model", ()
   assert.deepEqual(seatMap.seatKinds, [{ key: "lux", label: "Lux" }, { key: "ultra-lux", label: "Ultra Lux" }, { key: "standard", label: "Standard" }]);
   assert.deepEqual(seatMap.entryExits, [{ side: "left", label: "Left entry / exit" }, { side: "right", label: "Right entry / exit" }]);
 });
+
+test("Vue large-seat metadata preserves physical row geometry", () => {
+  const standard = Array.from({ length: 11 }, (_, index) => ({ name: `A${index + 1}`, columnIndex: 12 - index, seatStatus: 0, areaCategoryCode: "STANDARD" }));
+  const ultra = Array.from({ length: 7 }, (_, index) => ({ name: `E${index + 1}`, columnIndex: 8 - index, seatStatus: 0, areaCategoryCode: "ULTRA" }));
+  const seatMap = mapVueSeats({
+    result: {
+      seatRows: [{ rowLabel: "A", rowIndex: 2, columns: standard }, { rowLabel: "E", rowIndex: 1, columns: ultra }],
+      areaCategories: [
+        { areaCategoryCode: "STANDARD", areaName: "Standard", largeSeats: false },
+        { areaCategoryCode: "ULTRA", areaName: "Ultra Lux", largeSeats: true },
+      ],
+    },
+  });
+  const regularRow = seatMap.rows.find((row) => row.row === "A");
+  const ultraRow = seatMap.rows.find((row) => row.row === "E");
+  const regularEnd = regularRow.seats.at(-1).x + regularRow.seats.at(-1).width / 2;
+  const ultraEnd = ultraRow.seats.at(-1).x + ultraRow.seats.at(-1).width / 2;
+
+  assert.equal(ultraRow.seats[0].largeSeats, true);
+  assert.ok(ultraRow.seats[1].x - ultraRow.seats[0].x > regularRow.seats[1].x - regularRow.seats[0].x);
+  assert.ok(ultraEnd > regularEnd * 0.9);
+  assert.equal(seatMap.layoutWidth, regularEnd);
+});
