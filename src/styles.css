@@ -370,27 +370,27 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .seat-cell.is-picked { background: var(--vermilion); border-color: #ff9a84; box-shadow: 0 0 0 2px rgba(239, 93, 67, .24); }
 
-.seat-cell.kind-luxe { box-shadow: inset 0 -2px #e4bd67; }
+.seat-cell.kind-luxe { border-color: rgba(198, 171, 98, .72); box-shadow: inset 0 -2px #c6ab62; }
 
-.seat-cell.kind-premium { box-shadow: inset 0 -2px #b8a2ff; }
+.seat-cell.kind-premium { border-color: rgba(166, 158, 211, .72); box-shadow: inset 0 -2px #a69ed3; }
 
-.seat-cell.kind-lux { border-color: #e4bd67; box-shadow: inset 0 -2px #e4bd67; }
+.seat-cell.kind-lux { border-color: rgba(198, 171, 98, .72); box-shadow: inset 0 -2px #c6ab62; }
 
-.seat-cell.kind-ultra-lux { border-color: #aeb8ff; border-radius: 50%; box-shadow: inset 0 0 0 1px #aeb8ff; }
+.seat-cell.kind-ultra-lux { border-color: rgba(174, 182, 222, .78); border-radius: 2px; box-shadow: inset 0 -2px #aeb6de; }
 
-.seat-cell.kind-lux-saver { border-color: #5cd0a4; border-style: dashed; }
+.seat-cell.kind-lux-saver { border-color: rgba(126, 179, 156, .76); box-shadow: inset 0 -2px #7eb39c; }
 
-.seat-cell.kind-lux-super-saver { border-color: #ff9f89; border-style: dotted; }
+.seat-cell.kind-lux-super-saver { border-color: rgba(200, 138, 125, .7); box-shadow: inset 0 -2px #c88a7d; }
 
 .seat-cell[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { box-shadow: inset 0 -2px #e4bd67; }
 
-.seat-cell.is-picked.kind-luxe { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
+.seat-cell.is-picked.kind-luxe { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #d7bb70; }
 
-.seat-cell.is-picked.kind-premium { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #d5c8ff; }
+.seat-cell.is-picked.kind-premium { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #b6afe4; }
 
-.seat-cell.is-picked.kind-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
+.seat-cell.is-picked.kind-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #d7bb70; }
 
-.seat-cell.is-picked.kind-ultra-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 0 0 1px #e0e4ff; }
+.seat-cell.is-picked.kind-ultra-lux { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #b8bfe8; }
 
 .seat-cell.is-picked[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { box-shadow: 0 0 0 2px rgba(239, 93, 67, .24), inset 0 -2px #ffe19a; }
 
@@ -424,17 +424,17 @@ h1 { margin-bottom: 12px; color: var(--ink); font-size: 43px; font-weight: 780; 
 
 .seat-swatch.taken { background: #263646; }
 
-.seat-swatch.kind-luxe { background: #e4bd67; border-color: #ffe19a; }
+.seat-swatch.kind-luxe { background: #263646; border-color: #c6ab62; box-shadow: inset 0 -3px #c6ab62; }
 
-.seat-swatch.kind-premium { background: #b8a2ff; border-color: #d5c8ff; }
+.seat-swatch.kind-premium { background: #263646; border-color: #a69ed3; box-shadow: inset 0 -3px #a69ed3; }
 
-.seat-swatch.kind-lux { background: #e4bd67; border-color: #ffe19a; }
+.seat-swatch.kind-lux { background: #263646; border-color: #c6ab62; box-shadow: inset 0 -3px #c6ab62; }
 
-.seat-swatch.kind-ultra-lux { background: #aeb8ff; border-color: #e0e4ff; border-radius: 50%; }
+.seat-swatch.kind-ultra-lux { background: #263646; border-color: #aeb6de; box-shadow: inset 0 -3px #aeb6de; }
 
-.seat-swatch.kind-lux-saver { background: #5cd0a4; border-color: #b4f0d4; border-style: dashed; }
+.seat-swatch.kind-lux-saver { background: #263646; border-color: #7eb39c; box-shadow: inset 0 -3px #7eb39c; }
 
-.seat-swatch.kind-lux-super-saver { background: #ff9f89; border-color: #ffd0c5; border-style: dotted; }
+.seat-swatch.kind-lux-super-saver { background: #263646; border-color: #c88a7d; box-shadow: inset 0 -3px #c88a7d; }
 
 .seat-swatch[class*=" kind-"]:not(.kind-standard):not(.kind-luxe):not(.kind-premium):not(.kind-lux):not(.kind-ultra-lux):not(.kind-lux-saver):not(.kind-lux-super-saver) { background: #e4bd67; border-color: #ffe19a; }
 
