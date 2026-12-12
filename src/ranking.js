@@ -15,6 +15,10 @@ function visualColumn(number) {
   return number + (number > 9 ? 1 : 0) + (number > 27 ? 1 : 0);
 }
 
+// The fixture's 36-seat row is the widest baseline we support. Live maps can
+// exceed it, in which case the UI expands to the live width instead.
+export const MAX_DEFAULT_DISPLAY_LAYOUT_WIDTH = visualColumn(SEATS_PER_ROW) + 0.5;
+
 function isFiniteNumber(value) {
   return value !== null && value !== "" && Number.isFinite(Number(value));
 }
