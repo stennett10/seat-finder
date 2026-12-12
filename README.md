@@ -49,7 +49,7 @@ The UI is a light, paper-toned screening board for late-night cinema planning. T
 
 ## Service boundary
 
-The browser calls `server/index.js` for film search, cinema discovery, and scan jobs. Live scans default to Vue's authenticated JSON catalogue, venue directory, session-group, and seat endpoints. The default search covers the next three available showing days and applies the selected format before requesting seat maps; a bounded concurrent worker returns partial results at a 4.5-second budget. `src/locations.js` is the shared searchable Vue venue directory. `src/data.js` is only the offline preview dataset.
+The browser calls `server/index.js` for film search, cinema discovery, and scan jobs. Live scans default to Vue's authenticated JSON catalogue, venue directory, session-group, and seat endpoints. The default search covers the next three available showing days and applies the selected format before requesting seat maps; a bounded concurrent worker lets every requested seat query complete. `src/locations.js` is the shared searchable Vue venue directory. `src/data.js` is only the offline preview dataset.
 
 If the JSON scan cannot produce a usable result, the UI offers an explicit web page scraping retry. Page scraping is not used automatically because it is substantially slower and less predictable than the validated JSON path.
 

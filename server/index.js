@@ -100,14 +100,13 @@ async function runQueue() {
     store.update(scanId, {
       status: "complete",
       progress: 100,
-      statusMessage: result.timedOut ? "Partial scan complete" : results.length ? "Scan complete" : "No compatible groups found",
+      statusMessage: results.length ? "Scan complete" : "No compatible groups found",
       completedAt: new Date().toISOString(),
       film: result.film,
       showings,
       results,
       warnings: result.warnings,
       scanMode: result.scanMode || scan.scanMode,
-      timedOut: Boolean(result.timedOut),
       fallbackAvailable: Boolean(result.fallbackAvailable),
       stats: result.stats,
     });
@@ -119,7 +118,7 @@ async function runQueue() {
       errorCode: error.code || "SCAN_FAILED",
       statusMessage: "Scan failed",
       completedAt: new Date().toISOString(),
-      fallbackAvailable: scan.scanMode === "json",
+      fallbackAvailable: error.code === "JSON_ENDPOINTS_UNAVAILABLE",
     });
   } finally {
     workerRunning = false;

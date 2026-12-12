@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   ArrowUpRight, CalendarDays, Check, ChevronDown, Clock3, Crosshair, DoorOpen, Film,
   LoaderCircle, MapPin, MapPinned, Minus, Play, Plus, Search,
-  Ticket, Users, WandSparkles, X,
+  Star, Ticket, Users, WandSparkles, X,
 } from "lucide-react";
 import { createScan, getScan, searchFilms } from "./api";
 import { FILMS, LOCATIONS } from "./data";
@@ -12,6 +12,17 @@ import RankingGuide from "./RankingGuide";
 import "./styles.css";
 
 const formats = ["All", "70mm IMAX", "Laser", "Standard"];
+const FAVOURITE_LOCATION_IDS_KEY = "seatfinder:favourite-location-ids";
+
+function readFavouriteLocationIds() {
+  try {
+    const stored = window.localStorage.getItem(FAVOURITE_LOCATION_IDS_KEY);
+    const parsed = stored ? JSON.parse(stored) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 function wait(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
@@ -28,6 +39,7 @@ function App() {
   const [customFilm, setCustomFilm] = useState(null);
   const [liveShowings, setLiveShowings] = useState(null);
   const [selectedLocationIds, setSelectedLocationIds] = useState(["manchester-printworks"]);
+  const [favouriteLocationIds, setFavouriteLocationIds] = useState(() => readFavouriteLocationIds());
   const locations = LOCATIONS;
   const [filmQuery, setFilmQuery] = useState("");
   const [filmOpen, setFilmOpen] = useState(false);
@@ -46,7 +58,6 @@ function App() {
   const [scanWarnings, setScanWarnings] = useState([]);
   const [scanError, setScanError] = useState("");
   const [scanMode, setScanMode] = useState("json");
-  const [scanTimedOut, setScanTimedOut] = useState(false);
   const [scanFallbackAvailable, setScanFallbackAvailable] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
 
@@ -56,10 +67,15 @@ function App() {
     .filter(Boolean);
   const fixtureMatches = FILMS.filter((film) => film.title.toLowerCase().includes(filmQuery.trim().toLowerCase())).slice(0, 5);
   const remoteOnlyMatches = remoteFilmMatches.filter((film) => !fixtureMatches.some((fixture) => fixture.id === film.id));
+  const favouriteLocationIdSet = useMemo(() => new Set(favouriteLocationIds), [favouriteLocationIds]);
   const locationOptions = useMemo(() => {
     const query = locationQuery.trim().toLowerCase();
-    return locations.filter((location) => !query || `${location.name} ${location.city}`.toLowerCase().includes(query));
-  }, [locations, locationQuery]);
+    return locations
+      .filter((location) => !query || `${location.name} ${location.city}`.toLowerCase().includes(query))
+      .sort((a, b) => Number(favouriteLocationIdSet.has(b.id)) - Number(favouriteLocationIdSet.has(a.id)));
+  }, [locations, locationQuery, favouriteLocationIdSet]);
+  const favouriteLocationOptions = locationOptions.filter((location) => favouriteLocationIdSet.has(location.id));
+  const directoryLocationOptions = locationOptions.filter((location) => !favouriteLocationIdSet.has(location.id));
   const activeShowings = liveShowings ?? selectedFilm.showings;
   const selectedLocationShowings = activeShowings.filter((showing) => selectedLocationIds.includes(showing.locationId));
   const formatCounts = useMemo(() => formats.reduce((counts, value) => {
@@ -96,6 +112,14 @@ function App() {
   useEffect(() => {
     if (view === "finder") guideTriggerRef.current?.focus();
   }, [view]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FAVOURITE_LOCATION_IDS_KEY, JSON.stringify(favouriteLocationIds));
+    } catch {
+      // Favourites still work for the current session when storage is unavailable.
+    }
+  }, [favouriteLocationIds]);
 
   const openRankingGuide = () => {
     const url = new URL(window.location.href);
@@ -142,7 +166,6 @@ function App() {
       setFormat("All");
       setScanStatus("fixture");
       setScanMode("json");
-      setScanTimedOut(false);
       setScanFallbackAvailable(false);
       setFilmQuery("");
       setFilmOpen(false);
@@ -157,6 +180,10 @@ function App() {
     ? (current.length === 1 ? current : current.filter((id) => id !== locationId))
     : [...current, locationId]);
 
+  const toggleFavourite = (locationId) => setFavouriteLocationIds((current) => current.includes(locationId)
+    ? current.filter((id) => id !== locationId)
+    : [...current, locationId]);
+
   const applyScan = (scan) => {
     if (scan.film) setCustomFilm(scan.film);
     setLiveShowings(scan.showings || []);
@@ -166,7 +193,6 @@ function App() {
     setScanMessage(scan.statusMessage || "");
     setScanWarnings(scan.warnings || []);
     setScanMode(scan.scanMode || "json");
-    setScanTimedOut(Boolean(scan.timedOut));
     setScanFallbackAvailable(Boolean(scan.fallbackAvailable));
     setSelectedId(scan.results?.[0]?.id || scan.showings?.[0]?.id || "");
   };
@@ -184,7 +210,6 @@ function App() {
     setScanProgress(0);
     setScanMessage("Creating scan");
     setScanMode(effectiveMode);
-    setScanTimedOut(false);
     setScanFallbackAvailable(false);
     setIsScanning(true);
     try {
@@ -228,6 +253,20 @@ function App() {
   const statusDetail = scanStatus === "fixture" ? "Saved preview data" : scanComplete ? `${scanMode === "scrape" ? "Page scrape" : "JSON scan"} · seat availability checked` : scanMessage || "Worker is checking selected Vue cinemas";
   const dateWindowLabel = dateWindowDays === 0 ? "All dates" : `Next ${dateWindowDays} showing days`;
 
+  const renderLocationOption = (location) => {
+    const checked = selectedLocationIds.includes(location.id);
+    const isFavourite = favouriteLocationIdSet.has(location.id);
+    return <div className={`location-option ${checked ? "is-checked" : ""}`} key={location.id}>
+      <button type="button" className="picker-option location-option-select" onClick={() => toggleLocation(location.id)} aria-pressed={checked}>
+        <span className="check-box">{checked && <Check size={12} />}</span>
+        <span><strong>{location.name}</strong><small>{location.city}</small></span>
+      </button>
+      <button type="button" className={`favourite-toggle ${isFavourite ? "is-favourite" : ""}`} onClick={() => toggleFavourite(location.id)} aria-label={`${isFavourite ? "Remove" : "Add"} ${location.name} ${isFavourite ? "from" : "to"} favourites`} aria-pressed={isFavourite} title={`${isFavourite ? "Remove" : "Add"} favourite`}>
+        <Star size={15} fill={isFavourite ? "currentColor" : "none"} />
+      </button>
+    </div>;
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -266,7 +305,7 @@ function App() {
               <div className="control-block location-picker">
                 <label>Vue cinemas</label>
                 <button className="control-shell location-trigger" onClick={() => setLocationOpen((open) => !open)}><MapPinned size={16} /><span>{selectedLocations.length === 1 ? selectedLocations[0].name : `${selectedLocations.length} cinemas selected`}</span><ChevronDown size={15} /></button>
-                {locationOpen && <div className="picker-menu location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label></div><div className="location-context">Vue cinema directory</div>{locationOptions.map((location) => { const checked = selectedLocationIds.includes(location.id); return <button key={location.id} className={`picker-option location-option ${checked ? "is-checked" : ""}`} onClick={() => toggleLocation(location.id)}><span className="check-box">{checked && <Check size={12} />}</span><span><strong>{location.name}</strong><small>{location.city}</small></span></button>; })}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button onClick={() => setLocationOpen(false)}>Done</button></div></div>}
+                {locationOpen && <div className="picker-menu location-menu"><div className="location-tools"><label className="location-search"><Search size={14} /><input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Search town or cinema" aria-label="Search cinemas" /></label></div>{favouriteLocationOptions.length > 0 && <><div className="location-context location-context-favourites">Favourites</div>{favouriteLocationOptions.map(renderLocationOption)}</>}{directoryLocationOptions.length > 0 && <><div className="location-context">{favouriteLocationOptions.length > 0 ? "All Vue cinemas" : "Vue cinema directory"}</div>{directoryLocationOptions.map(renderLocationOption)}</>}{!locationOptions.length && <div className="menu-empty">No Vue cinemas match that search.</div>}<div className="menu-foot"><span>{selectedLocations.length} selected</span><button type="button" onClick={() => setLocationOpen(false)}>Done</button></div></div>}
               </div>
 
               <div className="control-block group-picker">
@@ -297,7 +336,7 @@ function App() {
                 {scanError && <div className="scan-alert"><strong>Scan unavailable</strong><span>{scanError}</span>{scanFallbackAvailable && <div className="scan-alert-actions"><button className="scan-retry-button" onClick={() => startScan("scrape")}>Try web page scraping</button><button className="scan-retry-button is-secondary" onClick={() => startScan("json")}>Try JSON again</button></div>}</div>}
                 {filteredResults.length > 0 && <div className="results-list" role="listbox" aria-label="Ranked seat results"><div className="list-head" aria-hidden="true"><span>#</span><span>Showing</span><span>Venue / format</span><span>Seats</span><span>Score</span><span /></div>{filteredResults.map((result) => <button className={`result-row ${selected?.id === result.id ? "is-selected" : ""}`} key={result.id} onClick={() => setSelectedId(result.id)} role="option" aria-selected={selected?.id === result.id}><span className="rank-number">{String(result.rank).padStart(2, "0")}</span><span className="showing-cell"><strong>{result.weekday} {formatShowingDate(result.date)}</strong><span><Clock3 size={12} /> {result.startTime}–{result.endTime} <em>{result.available} open</em></span></span><span className="venue-cell"><span className={`format-dot ${result.format.includes("IMAX") ? "is-imax" : result.format === "Laser" ? "is-laser" : "is-standard"}`} /> <span><strong>{result.format}</strong><small>{locationName(result.locationId).replace("Manchester ", "")}</small></span></span><span className="seat-code">{result.bestGroup.seatRange}</span><span className="score-cell"><strong>{result.bestGroup.score}</strong><small>/ 100</small></span><span className="row-arrow"><ArrowUpRight size={16} /></span></button>)}</div>}
                 {filteredResults.length === 0 && <div className="empty-state"><Search size={24} /><strong>{isScanning ? "Looking for showings" : scanStatus === "failed" ? "Scan could not be completed" : liveShowings !== null ? "No seats found in this scan" : "No compatible groups found"}</strong><span>{isScanning ? "The worker is checking the selected Vue cinemas." : scanWarnings[0] || (liveShowings !== null ? "Try another location, format, date, or group size." : "Try another format, location, or a smaller group size.")}</span></div>}
-                {scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>{scanTimedOut ? "Partial JSON scan" : "Worker notes"}</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span>{scanFallbackAvailable && <div className="scan-alert-actions"><button className="scan-retry-button" onClick={() => startScan("scrape")}>Try web page scraping</button><button className="scan-retry-button is-secondary" onClick={() => startScan("json")}>Try JSON again</button></div>}</div>}
+                {scanWarnings.length > 0 && !isScanning && <div className="scan-warning"><strong>Worker notes</strong><span>{scanWarnings.slice(0, 2).join(" ")}</span>{scanFallbackAvailable && <div className="scan-alert-actions"><button className="scan-retry-button" onClick={() => startScan("scrape")}>Try web page scraping</button><button className="scan-retry-button is-secondary" onClick={() => startScan("json")}>Try JSON again</button></div>}</div>}
                 <div className="results-footer"><span><i className="legend-dot available-dot" /> Available now</span><span><i className="legend-dot" /> Score normalized per auditorium</span></div>
               </section>
 

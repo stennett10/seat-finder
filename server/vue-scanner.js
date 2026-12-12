@@ -5,8 +5,8 @@ const VUE_ORIGIN = "https://www.myvue.com";
 const VUE_API_ORIGIN = VUE_ORIGIN + "/api/microservice";
 const BOOKING_LINK = /\/book-tickets\/summary\/(\d+)\/([^/]+)\/([^/?#]+)/i;
 export const DEFAULT_DATE_WINDOW_DAYS = 3;
-export const DEFAULT_SEAT_CONCURRENCY = 24;
-export const DEFAULT_JSON_TIMEOUT_MS = 4500;
+export const DEFAULT_SEAT_CONCURRENCY = 128;
+const JSON_REQUEST_TIMEOUT_MS = 15000;
 
 export class JsonEndpointError extends Error {
   constructor(message, cause) {
@@ -14,6 +14,18 @@ export class JsonEndpointError extends Error {
     this.name = "JsonEndpointError";
     this.code = "JSON_ENDPOINTS_UNAVAILABLE";
   }
+}
+
+export class JsonRequestTimeoutError extends Error {
+  constructor(message, cause) {
+    super(message, { cause });
+    this.name = "JsonRequestTimeoutError";
+    this.code = "JSON_REQUEST_TIMEOUT";
+  }
+}
+
+function isTimeoutError(error) {
+  return error?.name === "TimeoutError" || error?.name === "AbortError" || error?.code === "ETIMEDOUT";
 }
 
 export function slugify(value) {
@@ -302,7 +314,7 @@ async function readJsonFromPage(page, endpoint, timeoutMs = 15000) {
           const result = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
           return { status: result.status, text: await result.text() };
         } catch (error) {
-          return { status: 0, error: error.message };
+          return { status: 0, error: error.message, errorName: error.name };
         } finally {
           window.clearTimeout(timer);
         }
@@ -314,6 +326,9 @@ async function readJsonFromPage(page, endpoint, timeoutMs = 15000) {
     await page.waitForTimeout(Math.min(200, Math.max(0, timeoutMs - (Date.now() - startedAt))));
   }
   if (!response || response.status !== 200) {
+    if (response?.status === 0 && (response.errorName === "AbortError" || /abort|timeout/i.test(response.error || ""))) {
+      throw new JsonRequestTimeoutError("Vue JSON request timed out.");
+    }
     throw new JsonEndpointError(`Vue JSON endpoint returned ${response?.status || "no response"} for ${endpoint}${response?.error ? ` (${response.error})` : ""}`);
   }
   try {
@@ -392,6 +407,7 @@ async function readVueSessionPayload(page, film, cinema, { prime = true, timeout
   try {
     await page.goto(VUE_ORIGIN + "/cinema/" + venueSlug + "/film/" + filmSlug, { waitUntil: "domcontentloaded", timeout: timeoutMs });
   } catch (error) {
+    if (isTimeoutError(error)) throw new JsonRequestTimeoutError("Vue film page timed out while establishing JSON access.", error);
     throw new JsonEndpointError("Vue film page could not be opened to establish JSON access.", error);
   }
   if (preferDirect) {
@@ -414,12 +430,12 @@ function showingWithSeatMap(session, seatMap) {
   return { ...showing, seatMap };
 }
 
-async function readJsonSeatMaps({ page, sessions, location, locationIndex, locationCount, onProgress, deadline, concurrency }) {
+async function readJsonSeatMaps({ page, sessions, location, locationIndex, locationCount, onProgress, concurrency }) {
   const results = [];
   let nextIndex = 0;
   let completed = 0;
   let failures = 0;
-  let timedOut = false;
+  let requestTimeouts = 0;
 
   const updateProgress = () => {
     completed += 1;
@@ -428,24 +444,16 @@ async function readJsonSeatMaps({ page, sessions, location, locationIndex, locat
 
   const worker = async () => {
     while (true) {
-      if (Date.now() >= deadline) {
-        timedOut = true;
-        return;
-      }
       const sessionIndex = nextIndex;
       nextIndex += 1;
       if (sessionIndex >= sessions.length) return;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        timedOut = true;
-        return;
-      }
       const session = sessions[sessionIndex];
       try {
-        const seatMap = await readSeatMapJson(page, session.href, locationIndex * 1000 + sessionIndex, Math.min(4000, remaining));
+        const seatMap = await readSeatMapJson(page, session.href, locationIndex * 1000 + sessionIndex, JSON_REQUEST_TIMEOUT_MS);
         results[sessionIndex] = showingWithSeatMap(session, seatMap);
-      } catch {
-        failures += 1;
+      } catch (error) {
+        if (error.code === "JSON_REQUEST_TIMEOUT") requestTimeouts += 1;
+        else failures += 1;
       } finally {
         updateProgress();
       }
@@ -453,7 +461,7 @@ async function readJsonSeatMaps({ page, sessions, location, locationIndex, locat
   };
 
   await Promise.all(Array.from({ length: Math.min(concurrency, sessions.length) }, worker));
-  return { showings: results.filter(Boolean), failures, timedOut };
+  return { showings: results.filter(Boolean), failures, requestTimeouts };
 }
 
 export async function scanVue({
@@ -462,7 +470,6 @@ export async function scanVue({
   format = "All",
   dateWindowDays = DEFAULT_DATE_WINDOW_DAYS,
   mode = "json",
-  timeoutMs = DEFAULT_JSON_TIMEOUT_MS,
   seatConcurrency = DEFAULT_SEAT_CONCURRENCY,
   onProgress,
 }) {
@@ -470,12 +477,14 @@ export async function scanVue({
   const showings = [];
   const normalizedMode = mode === "scrape" ? "scrape" : "json";
   const normalizedDateWindowDays = Math.max(0, Math.min(31, Number(dateWindowDays) || 0));
-  const deadline = normalizedMode === "json" ? Date.now() + Math.max(1000, Number(timeoutMs) || DEFAULT_JSON_TIMEOUT_MS) : Number.POSITIVE_INFINITY;
   let films;
   try {
     films = await fetchVueJson("/showings/films");
   } catch (error) {
-    if (normalizedMode === "json") throw new JsonEndpointError("Vue film catalogue JSON endpoint is unavailable.", error);
+    if (normalizedMode === "json") {
+      if (isTimeoutError(error)) throw new JsonRequestTimeoutError("Vue film catalogue JSON request timed out.", error);
+      throw new JsonEndpointError("Vue film catalogue JSON endpoint is unavailable.", error);
+    }
     throw error;
   }
   const film = findVueFilm(Array.isArray(films) ? films : [], filmTitle);
@@ -490,7 +499,10 @@ export async function scanVue({
   try {
     cinemasPayload = await fetchVueJson("/showings/cinemas");
   } catch (error) {
-    if (normalizedMode === "json") throw new JsonEndpointError("Vue cinema directory JSON endpoint is unavailable.", error);
+    if (normalizedMode === "json") {
+      if (isTimeoutError(error)) throw new JsonRequestTimeoutError("Vue cinema directory JSON request timed out.", error);
+      throw new JsonEndpointError("Vue cinema directory JSON endpoint is unavailable.", error);
+    }
     throw error;
   }
   const cinemas = flattenVueCinemas(cinemasPayload);
@@ -500,8 +512,8 @@ export async function scanVue({
   const browser = await chromium.launch({ headless: true, executablePath, timeout: 30000 });
   const jsonPage = normalizedMode === "json" ? await browser.newPage() : null;
   let jsonSessionPrimed = false;
-  let timedOut = false;
   let seatFailures = 0;
+  let requestTimeouts = 0;
   let sessionsConsidered = 0;
 
   try {
@@ -517,15 +529,9 @@ export async function scanVue({
         continue;
       }
       if (normalizedMode === "json") {
-        const metadataRemaining = deadline - Date.now();
-        if (metadataRemaining <= 0) {
-          timedOut = true;
-          warnings.push("JSON scan reached its time budget before all cinemas were checked.");
-          break;
-        }
         const sessionPayload = await readVueSessionPayload(jsonPage, film, cinema, {
           prime: !jsonSessionPrimed,
-          timeoutMs: Math.min(30000, metadataRemaining),
+          timeoutMs: JSON_REQUEST_TIMEOUT_MS,
           preferDirect: true,
         });
         jsonSessionPrimed = true;
@@ -542,17 +548,13 @@ export async function scanVue({
           locationIndex,
           locationCount: locations.length,
           onProgress,
-          deadline,
-          concurrency: Math.max(1, Math.min(64, Number(seatConcurrency) || DEFAULT_SEAT_CONCURRENCY)),
+          concurrency: Math.max(1, Math.min(128, Number(seatConcurrency) || DEFAULT_SEAT_CONCURRENCY)),
         });
         showings.push(...result.showings);
         seatFailures += result.failures;
-        if (result.timedOut) {
-          timedOut = true;
-          warnings.push("JSON scan reached its time budget; showing the results collected so far.");
-          break;
-        }
+        requestTimeouts += result.requestTimeouts;
         if (result.failures) warnings.push(location.name + ": " + result.failures + " seat JSON responses were unavailable.");
+        if (result.requestTimeouts) warnings.push(location.name + ": " + result.requestTimeouts + " seat JSON requests timed out; completed results are shown.");
         continue;
       }
 
@@ -583,7 +585,7 @@ export async function scanVue({
     await browser.close();
   }
 
-  if (normalizedMode === "json" && sessionsConsidered > 0 && !showings.length && seatFailures > 0 && !timedOut) {
+  if (normalizedMode === "json" && sessionsConsidered > 0 && !showings.length && seatFailures > 0) {
     throw new JsonEndpointError("Vue JSON seat endpoints did not return any usable seat maps.");
   }
 
@@ -592,9 +594,8 @@ export async function scanVue({
     showings,
     warnings,
     scanMode: normalizedMode,
-    timedOut,
-    fallbackAvailable: normalizedMode === "json" && (timedOut || seatFailures > 0),
-    stats: { sessionsConsidered, seatFailures },
+    fallbackAvailable: normalizedMode === "json" && seatFailures > 0,
+    stats: { sessionsConsidered, seatFailures, requestTimeouts },
   };
 }
 
